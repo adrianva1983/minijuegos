@@ -4,12 +4,12 @@ Colección de minijuegos originales para ordenador y móvil, como app web instal
 
 | Juego | Cómo se juega |
 |---|---|
-| 🐍 **Serpiente en la arena** | Guía la serpiente con el ratón o el dedo. Come puntos de luz para crecer. Turbo: mantener el botón del ratón, espacio o un segundo dedo. Si tu cabeza toca el cuerpo de otra serpiente, pierdes. |
-| 🧱 **Rompebloques** | Mueve la pala con el ratón, el dedo o las flechas. Toca o pulsa espacio para lanzar. Atrapa mejoras: ↔ pala ancha, ✦ multibola, ♥ vida. |
-| 🤖 **Corredor sin fin** | Toca o pulsa espacio para saltar (doble salto en el aire). Salta los bloques y pasa por debajo de los drones. |
-| 🃏 **Parejas** | Da la vuelta a dos cartas por turno y encuentra todas las parejas. Cada nivel tiene más cartas. |
+| 🐍 **Serpiente en la arena** | Guía la serpiente con el ratón o el dedo. Come puntos de luz para crecer y engordar (los puntos cercanos se atraen solos). Turbo: mantener el botón del ratón, espacio o un segundo dedo; gasta longitud. Si tu cabeza toca el cuerpo de otra serpiente, pierdes; si otra choca contra ti, la eliminas y suelta sus puntos. |
+| 🧱 **Rompebloques** | Mueve la pala con el ratón, el dedo o las flechas. Toca o pulsa espacio para lanzar. 10 niveles con ladrillos de metal (irrompibles) y explosivos (✸, rompen los de alrededor en cadena). Atrapa mejoras: ↔ pala ancha, ✦ multibola, ♥ vida. |
+| 🤖 **Corredor sin fin** | Toca o pulsa espacio para saltar (doble salto en el aire). Salta los bloques, pasa por debajo de los drones y recoge monedas (10 puntos cada una). El cielo pasa de día a noche mientras avanzas. |
+| 🃏 **Parejas** | Da la vuelta a dos cartas por turno y encuentra todas las parejas. Las parejas seguidas suman combo, y cada nivel se puntúa con 1 a 3 estrellas según las jugadas. |
 
-Cada juego guarda tu mejor puntuación en el dispositivo.
+Cada juego guarda tu mejor puntuación en el dispositivo. Los juegos tienen sonido (generado, sin ficheros de audio) y vibración en el móvil; el botón 🔊 los silencia.
 
 ## Arrancar en tu ordenador
 
@@ -53,4 +53,8 @@ Para probar rápido en el móvil sin instalarla, con el móvil y el ordenador en
 
 ### Publicar una versión nueva
 
-Si cambias ficheros, sube `CACHE` en `sw.js` (por ejemplo `mj-v2`) para que los móviles que ya la tienen instalada descarguen la versión nueva.
+Si cambias ficheros, sube `CACHE` en `sw.js` (por ejemplo de `mj-v2` a `mj-v3`) para que los móviles que ya la tienen instalada descarguen la versión nueva.
+
+### Depurar
+
+Con `?debug` en la dirección se activan ayudas para probar: `window.__snakeWorld()` y `window.__runnerRun()` en la consola, y `?debug&level=N` empieza Rompebloques en el nivel N.

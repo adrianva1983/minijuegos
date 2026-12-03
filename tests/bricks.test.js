@@ -91,3 +91,60 @@ test('catching a wide drop widens the paddle', () => {
   assert.ok(s.paddle.w > w);
   assert.equal(s.drops.length, 0);
 });
+
+import { LEVELS } from '../src/games/bricks/levels.js';
+
+const brick = (o) => ({ w: 30, h: 18, hp: 1, maxHp: 1, color: '#f00', kind: 'normal', ...o });
+
+test('there are 10 levels, all 10 columns wide with something to break', () => {
+  assert.equal(LEVELS.length, 10);
+  for (const rows of LEVELS) {
+    for (const row of rows) assert.equal(row.length, 10);
+    assert.ok(rows.join('').match(/[123X]/));
+  }
+});
+
+test('metal bricks bounce the ball but never break, and do not block clearing', () => {
+  const s = createGame(0, 1);
+  s.bricks = [brick({ x: 165, y: 200, kind: 'metal', hp: Infinity, maxHp: Infinity })];
+  const b = s.balls[0];
+  Object.assign(b, { stuck: false, x: 180, y: 232, vx: 0, vy: -300 });
+  step(s, 0.05, 180, false);
+  assert.equal(s.bricks.length, 1);
+  assert.ok(b.vy > 0);
+  assert.equal(s.status, 'cleared');
+  assert.ok(s.events.some((e) => e.type === 'metal'));
+});
+
+test('explosive bricks destroy their neighbours (and chain)', () => {
+  const s = createGame(0, 1);
+  s.bricks = [
+    brick({ x: 165, y: 200, kind: 'explosive' }),
+    brick({ x: 199, y: 200, hp: 3, maxHp: 3 }),
+    brick({ x: 131, y: 200, kind: 'explosive' }),
+    brick({ x: 97, y: 200 }),
+    brick({ x: 10, y: 400 }),
+  ];
+  const b = s.balls[0];
+  Object.assign(b, { stuck: false, x: 180, y: 232, vx: 0, vy: -300 });
+  step(s, 0.05, 180, false);
+  assert.deepEqual(s.bricks.map((k) => k.x), [10]);
+  assert.equal(s.events.filter((e) => e.type === 'explode').length, 2);
+  assert.ok(s.score >= 10 + 30 + 10 + 10);
+});
+
+test('steps emit events for paddle, walls and bricks', () => {
+  const s = createGame(0, 1);
+  s.bricks = [brick({ x: 165, y: 200 }), brick({ x: 0, y: 0, w: 1, h: 1 })];
+  const b = s.balls[0];
+  Object.assign(b, { stuck: false, x: 180, y: 232, vx: 0, vy: -300 });
+  step(s, 0.05, 180, false);
+  assert.ok(s.events.some((e) => e.type === 'brick' && e.color === '#f00'));
+  Object.assign(b, { x: 10, y: 300, vx: -300, vy: 0 });
+  step(s, 0.05, 180, false);
+  assert.ok(s.events.some((e) => e.type === 'wall'));
+  const px = s.paddle.x + s.paddle.w / 2;
+  Object.assign(b, { x: px, y: s.paddle.y - 10, vx: 0, vy: 300 });
+  step(s, 0.05, px, false);
+  assert.ok(s.events.some((e) => e.type === 'paddle'));
+});

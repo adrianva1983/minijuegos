@@ -1,5 +1,5 @@
 import { clamp, circleRect, makeRng } from '../../core/math.js';
-import { LEVELS, BRICK_COLORS } from './levels.js';
+import { LEVELS, BRICK_COLORS, METAL_COLOR, EXPLOSIVE_COLOR } from './levels.js';
 
 export const W = 360;
 export const H = 640;
@@ -22,9 +22,10 @@ function buildBricks(levelIndex) {
   const bricks = [];
   rows.forEach((row, r) => {
     [...row].forEach((ch, c) => {
-      const hp = Number(ch);
-      if (!hp) return;
-      bricks.push({ x: margin + c * (w + gap), y: top + r * (h + gap), w, h, hp, maxHp: hp, color: BRICK_COLORS[hp] });
+      const base = { x: margin + c * (w + gap), y: top + r * (h + gap), w, h };
+      if (ch === 'M') bricks.push({ ...base, hp: Infinity, maxHp: Infinity, color: METAL_COLOR, kind: 'metal' });
+      else if (ch === 'X') bricks.push({ ...base, hp: 1, maxHp: 1, color: EXPLOSIVE_COLOR, kind: 'explosive' });
+      else if (Number(ch)) bricks.push({ ...base, hp: Number(ch), maxHp: Number(ch), color: BRICK_COLORS[ch], kind: 'normal' });
     });
   });
   return bricks;
@@ -52,10 +53,12 @@ export function createGame(levelIndex = 0, seed = 1) {
     lives: 3,
     score: 0,
     level: levelIndex,
-    speed: BASE_SPEED * Math.pow(1.05, levelIndex),
+    // Cada vuelta completa a los 10 niveles es un 25 % más rápida.
+    speed: BASE_SPEED * Math.pow(1.04, levelIndex % LEVELS.length) * (1 + 0.25 * Math.floor(levelIndex / LEVELS.length)),
     status: 'ready',
     rng: makeRng(seed + levelIndex * 101),
     seed,
+    events: [],
   };
 }
 
@@ -66,6 +69,8 @@ export function nextLevel(s) {
   return n;
 }
 
+const breakableLeft = (s) => s.bricks.some((b) => b.kind !== 'metal');
+
 function bounceOffPaddle(s, b) {
   const p = s.paddle;
   const rel = clamp((b.x - (p.x + p.w / 2)) / (p.w / 2), -1, 1);
@@ -73,25 +78,43 @@ function bounceOffPaddle(s, b) {
   b.vx = s.speed * Math.sin(a);
   b.vy = -s.speed * Math.cos(a);
   b.y = p.y - b.r - 0.01;
+  s.events.push({ type: 'paddle', x: b.x, y: b.y });
+}
+
+function destroyBrick(s, br) {
+  const i = s.bricks.indexOf(br);
+  if (i < 0) return;
+  s.bricks.splice(i, 1);
+  s.score += 10 * br.maxHp;
+  const cx = br.x + br.w / 2, cy = br.y + br.h / 2;
+  s.events.push({ type: 'brick', x: cx, y: cy, color: br.color });
+  if (br.kind === 'explosive') {
+    s.events.push({ type: 'explode', x: cx, y: cy });
+    const near = s.bricks.filter(
+      (o) => o.kind !== 'metal' && Math.abs(o.x + o.w / 2 - cx) <= br.w * 1.3 && Math.abs(o.y + o.h / 2 - cy) <= br.h * 1.6,
+    );
+    for (const o of near) destroyBrick(s, o);
+  } else if (s.rng() < DROP_CHANCE) {
+    const kinds = ['wide', 'multi', 'life'];
+    s.drops.push({ x: cx, y: cy, kind: kinds[Math.floor(s.rng() * kinds.length)] });
+  }
 }
 
 function hitBrick(s, b, prevX) {
-  for (let i = 0; i < s.bricks.length; i++) {
-    const br = s.bricks[i];
+  for (const br of s.bricks) {
     if (!circleRect(b.x, b.y, b.r, br)) continue;
-    // Came in from the side if the previous centre was horizontally outside the brick.
+    // Entró por un lado si el centro anterior estaba fuera del ladrillo en horizontal.
     if (prevX < br.x || prevX > br.x + br.w) b.vx = -b.vx;
     else b.vy = -b.vy;
+    if (br.kind === 'metal') {
+      s.events.push({ type: 'metal', x: b.x, y: b.y });
+      return true;
+    }
     br.hp--;
-    if (br.hp <= 0) {
-      s.bricks.splice(i, 1);
-      s.score += 10 * br.maxHp;
-      if (s.rng() < DROP_CHANCE) {
-        const kinds = ['wide', 'multi', 'life'];
-        s.drops.push({ x: br.x + br.w / 2, y: br.y + br.h / 2, kind: kinds[Math.floor(s.rng() * kinds.length)] });
-      }
-    } else {
+    if (br.hp <= 0) destroyBrick(s, br);
+    else {
       br.color = BRICK_COLORS[br.hp];
+      s.events.push({ type: 'hit', x: br.x + br.w / 2, y: br.y + br.h / 2, color: br.color });
     }
     return true;
   }
@@ -107,9 +130,9 @@ function moveBall(s, b, dt) {
     const px = b.x, py = b.y;
     b.x += b.vx * sdt;
     b.y += b.vy * sdt;
-    if (b.x < b.r) { b.x = b.r; b.vx = Math.abs(b.vx); }
-    if (b.x > s.w - b.r) { b.x = s.w - b.r; b.vx = -Math.abs(b.vx); }
-    if (b.y < b.r) { b.y = b.r; b.vy = Math.abs(b.vy); }
+    if (b.x < b.r) { b.x = b.r; b.vx = Math.abs(b.vx); s.events.push({ type: 'wall', x: b.x, y: b.y }); }
+    if (b.x > s.w - b.r) { b.x = s.w - b.r; b.vx = -Math.abs(b.vx); s.events.push({ type: 'wall', x: b.x, y: b.y }); }
+    if (b.y < b.r) { b.y = b.r; b.vy = Math.abs(b.vy); s.events.push({ type: 'wall', x: b.x, y: b.y }); }
     if (b.vy > 0 && b.y < p.y + p.h && circleRect(b.x, b.y, b.r, p)) {
       bounceOffPaddle(s, b);
       continue;
@@ -124,6 +147,7 @@ function moveBall(s, b, dt) {
 
 function applyDrop(s, kind) {
   const p = s.paddle;
+  s.events.push({ type: 'powerup', kind, x: p.x + p.w / 2, y: p.y });
   if (kind === 'wide') {
     const cx = p.x + p.w / 2;
     p.w = PADDLE_W * 1.5;
@@ -146,14 +170,11 @@ function applyDrop(s, kind) {
 
 /** Advances the game. paddleTargetX is where the paddle centre should go (world px). */
 export function step(s, dt, paddleTargetX, launch) {
+  s.events = [];
   if (s.status === 'lost' || s.status === 'cleared') return;
-  if (s.bricks.length === 0) {
-    s.status = 'cleared';
-    return;
-  }
   const p = s.paddle;
 
-  // Paddle follows target quickly but not instantly (max 2400 px/s).
+  // La pala sigue al objetivo rápido pero no al instante (máx. 2400 px/s).
   const want = clamp(paddleTargetX - p.w / 2, 0, s.w - p.w);
   const maxMove = 2400 * dt;
   p.x += clamp(want - p.x, -maxMove, maxMove);
@@ -175,6 +196,7 @@ export function step(s, dt, paddleTargetX, launch) {
         const a = (b.offset / (p.w / 2)) * MAX_ANGLE * 0.5 + (s.rng() - 0.5) * 0.3;
         b.vx = s.speed * Math.sin(a);
         b.vy = -s.speed * Math.cos(a);
+        s.events.push({ type: 'launch', x: b.x, y: b.y });
       } else continue;
     }
     moveBall(s, b, dt);
@@ -193,6 +215,7 @@ export function step(s, dt, paddleTargetX, launch) {
   if (s.balls.length === 0) {
     s.lives--;
     s.drops = [];
+    s.events.push({ type: 'lifeLost' });
     if (s.lives <= 0) {
       s.lives = 0;
       s.status = 'lost';
@@ -201,7 +224,7 @@ export function step(s, dt, paddleTargetX, launch) {
     s.balls.push(stuckBall(p));
   }
 
-  if (s.bricks.length === 0) s.status = 'cleared';
+  if (!breakableLeft(s)) s.status = 'cleared';
   else s.status = s.balls.every((b) => b.stuck) ? 'ready' : 'playing';
 }
 

@@ -11,6 +11,7 @@ export function showOverlay(root, { title, text = '', buttons = [] }) {
     for (const line of String(text).split('\n')) {
       const p = document.createElement('p');
       p.textContent = line;
+      if (/^[★☆]+$/.test(line)) p.className = 'stars';
       card.appendChild(p);
     }
   }

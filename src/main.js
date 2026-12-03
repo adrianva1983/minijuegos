@@ -1,5 +1,23 @@
 import { games } from './games/registry.js';
 import { getBest } from './core/storage.js';
+import { isMuted, setMuted, onMuteChange } from './core/audio.js';
+
+let offMute = null;
+/** Round button that toggles sound and vibration. */
+function soundButton() {
+  const btn = document.createElement('button');
+  btn.className = 'pill-btn sound-btn';
+  const paint = (muted) => {
+    btn.textContent = muted ? '🔇' : '🔊';
+    btn.setAttribute('aria-label', muted ? 'Activar sonido' : 'Silenciar');
+    btn.title = btn.getAttribute('aria-label');
+  };
+  paint(isMuted());
+  btn.addEventListener('click', () => setMuted(!isMuted()));
+  offMute?.();
+  offMute = onMuteChange(paint);
+  return btn;
+}
 
 const app = document.getElementById('app');
 let current = null; // { destroy }
@@ -10,10 +28,13 @@ function renderMenu() {
   menu.className = 'menu';
   menu.innerHTML = `
     <header class="menu-header">
-      <h1>Mini<span>Juegos</span></h1>
-      <p>Elige un juego y bate tu récord.</p>
+      <div class="menu-title">
+        <h1>Mini<span>Juegos</span></h1>
+        <p>Elige un juego y bate tu récord.</p>
+      </div>
     </header>
     <div class="game-grid"></div>`;
+  menu.querySelector('.menu-header').appendChild(soundButton());
   const grid = menu.querySelector('.game-grid');
   for (const g of games) {
     const card = document.createElement('button');
@@ -49,11 +70,14 @@ function openGame(id, push) {
   app.replaceChildren();
   const screen = document.createElement('section');
   screen.className = 'game-screen';
+  const bar = document.createElement('div');
+  bar.className = 'topbar';
   const back = document.createElement('button');
-  back.className = 'back-btn';
+  back.className = 'pill-btn back-btn';
   back.textContent = '← Menú';
   back.addEventListener('click', () => history.back());
-  screen.appendChild(back);
+  bar.append(back, soundButton());
+  screen.appendChild(bar);
   app.appendChild(screen);
   const destroy = game.start(screen, { exit: () => history.back() });
   current = { destroy };
@@ -70,7 +94,7 @@ window.addEventListener('popstate', (e) => {
 
 // Start at the menu; a deep link (#id) opens the game with the menu behind it.
 const initial = location.hash.slice(1);
-history.replaceState(null, '', location.pathname);
+history.replaceState(null, '', location.pathname + location.search);
 renderMenu();
 if (initial && games.some((g) => g.id === initial)) openGame(initial, true);
 

@@ -67,3 +67,30 @@ test('levelPairs and scoreFor', () => {
   assert.equal(scoreFor(3, 100, 999), 10);
   assert.equal(scoreFor(6, 8, 30.7), 600 - 20 - 30);
 });
+
+import { starsFor } from '../src/games/memory/logic.js';
+
+test('consecutive matches build a combo bonus, a miss resets it', () => {
+  const b = createBoard(6, 3);
+  const pairs = pairIndices(b);
+  flip(b, pairs[0][0]); flip(b, pairs[0][1]);
+  assert.equal(b.streak, 1);
+  assert.equal(b.bonus, 0);
+  flip(b, pairs[1][0]); flip(b, pairs[1][1]);
+  assert.equal(b.streak, 2);
+  assert.equal(b.bonus, 20);
+  flip(b, pairs[2][0]); flip(b, pairs[2][1]);
+  assert.equal(b.streak, 3);
+  assert.equal(b.bonus, 60);
+  flip(b, pairs[3][0]); flip(b, pairs[4][0]);
+  assert.equal(b.streak, 0);
+  assert.equal(b.bonus, 60);
+});
+
+test('stars: 3 for near-perfect, 2 for decent, 1 otherwise', () => {
+  assert.equal(starsFor(6, 6), 3);
+  assert.equal(starsFor(6, 9), 3);
+  assert.equal(starsFor(6, 10), 2);
+  assert.equal(starsFor(6, 12), 2);
+  assert.equal(starsFor(6, 13), 1);
+});

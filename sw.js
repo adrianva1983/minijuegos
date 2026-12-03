@@ -1,7 +1,7 @@
 // Service worker: guarda la app para que funcione sin conexión.
 // Estrategia: red primero (para recibir actualizaciones) con respaldo en caché si no hay red o tarda > 3 s.
 // Al cambiar ficheros, sube CACHE para forzar la recarga de la caché.
-const CACHE = 'mj-v1';
+const CACHE = 'mj-v2';
 const ASSETS = [
   './',
   'index.html',
@@ -13,7 +13,9 @@ const ASSETS = [
   'icons/icon-maskable-512.png',
   'icons/icon.svg',
   'src/main.js',
+  'src/core/audio.js',
   'src/core/canvas.js',
+  'src/core/fx.js',
   'src/core/input.js',
   'src/core/loop.js',
   'src/core/math.js',
