@@ -1,0 +1,56 @@
+# MiniJuegos
+
+Colección de minijuegos originales para ordenador y móvil, como app web instalable (PWA) que funciona sin conexión.
+
+| Juego | Cómo se juega |
+|---|---|
+| 🐍 **Serpiente en la arena** | Guía la serpiente con el ratón o el dedo. Come puntos de luz para crecer. Turbo: mantener el botón del ratón, espacio o un segundo dedo. Si tu cabeza toca el cuerpo de otra serpiente, pierdes. |
+| 🧱 **Rompebloques** | Mueve la pala con el ratón, el dedo o las flechas. Toca o pulsa espacio para lanzar. Atrapa mejoras: ↔ pala ancha, ✦ multibola, ♥ vida. |
+| 🤖 **Corredor sin fin** | Toca o pulsa espacio para saltar (doble salto en el aire). Salta los bloques y pasa por debajo de los drones. |
+| 🃏 **Parejas** | Da la vuelta a dos cartas por turno y encuentra todas las parejas. Cada nivel tiene más cartas. |
+
+Cada juego guarda tu mejor puntuación en el dispositivo.
+
+## Arrancar en tu ordenador
+
+Necesitas [Node.js](https://nodejs.org) 20 o superior. No hay que instalar dependencias.
+
+```powershell
+npm run dev
+```
+
+Abre <http://localhost:5173> en el navegador.
+
+## Tests
+
+```powershell
+npm test
+```
+
+## Jugar en el móvil e instalarla
+
+Para instalarla como app (icono en la pantalla de inicio y juego sin conexión), el móvil tiene que abrirla desde una dirección **HTTPS**. Lo más sencillo es subir la carpeta a un alojamiento estático gratuito, como GitHub Pages, Netlify o Cloudflare Pages. Sube la carpeta tal cual: no hay paso de compilación.
+
+Después, en el móvil:
+- **Android (Chrome):** menú ⋮ → *Instalar app* / *Añadir a pantalla de inicio*.
+- **iPhone (Safari):** botón Compartir → *Añadir a pantalla de inicio*.
+
+Para probar rápido en el móvil sin instalarla, con el móvil y el ordenador en la misma wifi, abre `http://<IP-del-ordenador>:5173`. Sin HTTPS no se podrá instalar ni funcionará sin conexión.
+
+## Estructura
+
+- `index.html`, `styles.css`, `manifest.webmanifest`, `sw.js`: la app, el manifiesto y el service worker (caché sin conexión).
+- `src/core/`: piezas comunes (canvas, bucle, controles, récords, ventanas).
+- `src/games/<juego>/logic.js`: reglas del juego, sin dibujo, con tests en `tests/`.
+- `src/games/<juego>/game.js`: dibujo y controles.
+- `tools/serve.mjs`: servidor local. `tools/make-icons.mjs`: genera los iconos (`npm run icons`).
+
+### Añadir un juego
+
+1. Crea `src/games/<id>/game.js` exportando `{ id, title, description, emoji, start(root, { exit }) }`; `start` devuelve una función que lo limpia todo.
+2. Regístralo en `src/games/registry.js`.
+3. Añade sus ficheros a la lista `ASSETS` de `sw.js` y sube la versión de `CACHE` (el test `tests/sw.test.js` avisa si falta alguno).
+
+### Publicar una versión nueva
+
+Si cambias ficheros, sube `CACHE` en `sw.js` (por ejemplo `mj-v2`) para que los móviles que ya la tienen instalada descarguen la versión nueva.

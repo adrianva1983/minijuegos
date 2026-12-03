@@ -1,0 +1,6 @@
+import snake from './snake/game.js';
+import bricks from './bricks/game.js';
+import runner from './runner/game.js';
+import memory from './memory/game.js';
+
+export const games = [snake, bricks, runner, memory];

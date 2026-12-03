@@ -1,0 +1,11 @@
+{
+  "name": "minijuegos",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node tools/serve.mjs",
+    "test": "node --test tests/*.test.js",
+    "icons": "node tools/make-icons.mjs"
+  }
+}
