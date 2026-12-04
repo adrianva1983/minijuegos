@@ -16,10 +16,10 @@ Cada juego guarda tu mejor puntuación en el dispositivo. Los juegos tienen soni
 Con **Entrar** (arriba en el menú) se inicia sesión con Google y se elige el nombre que verán los demás. Cada juego tiene un botón **🏆 Ranking** con los 10 mejores y tu puesto. Al superar tu récord se sube solo. Se puede jugar sin entrar y sin conexión; el ranking es un extra.
 
 Usa el proyecto de Firebase **minijuegos-3b24c** (plan gratuito Spark):
-- Configuración web en  (no son secretos; pon  para desactivar el ranking).
-- *Authentication*: proveedor Google activado y  en dominios autorizados.
-- *Firestore* (Madrid, europe-southwest1):  con el nombre y  con la puntuación. No se guarda ni el correo ni la foto.
-- Reglas en : si las cambias, pégalas en *Firestore → Reglas* y pulsa *Publicar*.
+- Configuración web en `src/firebase-config.js` (no son secretos; pon `null` para desactivar el ranking).
+- *Authentication*: proveedor Google activado y `adrianva1983.github.io` en dominios autorizados.
+- *Firestore* (Madrid, europe-southwest1): `players/{uid}` con el nombre y `scores/{juego}/entries/{uid}` con la puntuación. No se guarda ni el correo ni la foto.
+- Reglas en `firestore.rules`: si las cambias, pégalas en *Firestore → Reglas* y pulsa *Publicar*.
 
 ## Arrancar en tu ordenador
 
