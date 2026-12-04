@@ -1,0 +1,354 @@
+// Reglas de «Derrape Total»: pista, física de los karts, vueltas, objetos y clasificación. Sin dibujo.
+import { TRACKS } from './tracks.js';
+import { clamp, angleDiff, makeRng } from '../../core/math.js';
+
+export const LAPS = 3;
+export const MAX_SPEED = 300; // unidades/s en asfalto
+export const OFFROAD_SPEED = 120; // en la hierba
+export const BOOST_MUL = 1.45;
+export const KART_R = 11;
+export const CUP_POINTS = [15, 12, 10, 8, 6, 4];
+
+const ACCEL = 170;
+const BRAKE = 420;
+const COAST = 60;
+const OVERSPEED_DECAY = 320;
+const TURN = 2.3; // rad/s a velocidad plena
+const DRIFT_TURN = 1.2;
+const DRIFT_MIN = 0.7; // s de derrape para un miniturbo
+const DRIFT_BIG = 1.4; // s para el turbo largo
+const SPACING = 10; // separación de la línea central muestreada
+const SPIN_TIME = 1.0;
+const ROCKET_SPEED = 520;
+
+export const KART_COLORS = ['#ffcf3f', '#ff5c7a', '#4be3c1', '#5cb8ff', '#b18cff', '#ff9f43'];
+export const KART_NAMES = ['Tú', 'Bólido', 'Turbina', 'Petardo', 'Gominola', 'Tornillo'];
+
+const catmull = (p0, p1, p2, p3, t) => {
+  const t2 = t * t, t3 = t2 * t;
+  const f = (a, b, c, d) => 0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+  return { x: f(p0[0], p1[0], p2[0], p3[0]), y: f(p0[1], p1[1], p2[1], p3[1]) };
+};
+
+/** Convierte los puntos de control en una línea central cerrada muestreada a distancia constante. */
+export function buildTrack(def) {
+  const P = def.points, m = P.length, SUB = 40;
+  const dense = [];
+  for (let i = 0; i < m; i++) {
+    const p0 = P[(i - 1 + m) % m], p1 = P[i], p2 = P[(i + 1) % m], p3 = P[(i + 2) % m];
+    for (let s = 0; s < SUB; s++) dense.push(catmull(p0, p1, p2, p3, s / SUB));
+  }
+  const cum = [0];
+  for (let i = 0; i < dense.length; i++) {
+    const a = dense[i], b = dense[(i + 1) % dense.length];
+    cum.push(cum[i] + Math.hypot(b.x - a.x, b.y - a.y));
+  }
+  const length = cum[dense.length];
+  const n = Math.round(length / SPACING);
+  const spacing = length / n;
+  const pts = [];
+  let j = 0;
+  for (let i = 0; i < n; i++) {
+    const s = i * spacing;
+    while (cum[j + 1] < s) j++;
+    const a = dense[j], b = dense[(j + 1) % dense.length];
+    const f = (s - cum[j]) / (cum[j + 1] - cum[j] || 1);
+    pts.push({ x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f });
+  }
+  const dirs = pts.map((_, i) => {
+    const a = pts[(i - 1 + n) % n], b = pts[(i + 1) % n];
+    const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    return { x: (b.x - a.x) / l, y: (b.y - a.y) / l };
+  });
+  const ang = dirs.map((d) => Math.atan2(d.y, d.x));
+  const curv = ang.map((_, i) => angleDiff(ang[(i + 1) % n], ang[(i - 1 + n) % n]) / (2 * spacing));
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const p of pts) {
+    minX = Math.min(minX, p.x); minY = Math.min(minY, p.y);
+    maxX = Math.max(maxX, p.x); maxY = Math.max(maxY, p.y);
+  }
+  const pad = 400;
+  return {
+    name: def.name, theme: def.theme, halfWidth: def.halfWidth, pts, dirs, ang, curv, n, spacing, length,
+    bounds: { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad },
+  };
+}
+
+/** Punto de la línea central más cercano: { i, dist, lateral } (lateral > 0 a la derecha del sentido de marcha). */
+export function nearest(track, x, y, hint = null, range = 30) {
+  const { pts, n } = track;
+  let best = -1, bestD = Infinity;
+  const scan = (from, to) => {
+    for (let k = from; k <= to; k++) {
+      const i = ((k % n) + n) % n;
+      const dx = pts[i].x - x, dy = pts[i].y - y;
+      const d = dx * dx + dy * dy;
+      if (d < bestD) { bestD = d; best = i; }
+    }
+  };
+  if (hint !== null && hint !== undefined) scan(hint - range, hint + range);
+  if (best < 0 || bestD > (track.halfWidth * 3) ** 2) { bestD = Infinity; scan(0, n - 1); }
+  const p = pts[best], d = track.dirs[best];
+  return { i: best, dist: Math.sqrt(bestD), lateral: d.x * (y - p.y) - d.y * (x - p.x) };
+}
+
+const pointAt = (track, i, lateral) => {
+  const p = track.pts[((i % track.n) + track.n) % track.n], d = track.dirs[((i % track.n) + track.n) % track.n];
+  return { x: p.x - d.y * lateral, y: p.y + d.x * lateral };
+};
+
+export function createRace({ trackIndex = 0, seed = 1, laps = LAPS } = {}) {
+  const track = buildTrack(TRACKS[trackIndex % TRACKS.length]);
+  const rng = makeRng(seed);
+  const hw = track.halfWidth;
+  // Parrilla: 2 columnas detrás de la meta. El jugador sale en 5.º lugar.
+  const slotOf = [4, 0, 1, 2, 3, 5];
+  const karts = KART_NAMES.map((name, id) => {
+    const slot = slotOf[id];
+    const idx = track.n - 3 - Math.floor(slot / 2) * 4 - (slot % 2) * 2;
+    const p = pointAt(track, idx, (slot % 2 ? -1 : 1) * hw * 0.4);
+    return {
+      id, name, color: KART_COLORS[id], isPlayer: id === 0,
+      x: p.x, y: p.y, angle: track.ang[idx], speed: 0,
+      idx, lateral: (slot % 2 ? -1 : 1) * hw * 0.4, lapsDone: -1, half: true, progress: -track.n + idx,
+      finished: false, finishTime: 0, place: 0,
+      item: null, boost: 0, drift: 0, driftDir: 0, spin: 0, coins: 0,
+      skill: id === 0 ? 1 : 0.86 + rng() * 0.1, lane: (rng() - 0.5) * 0.9, itemAt: null,
+    };
+  });
+  const boxes = [];
+  for (const f of [0.22, 0.55, 0.8]) {
+    for (const l of [-0.55, -0.18, 0.18, 0.55]) boxes.push({ ...pointAt(track, Math.floor(track.n * f), l * hw), active: true, timer: 0 });
+  }
+  const coins = [];
+  for (const f of [0.1, 0.35, 0.45, 0.68, 0.9]) {
+    const lane = [-0.4, 0, 0.4][Math.floor(rng() * 3)] * hw;
+    for (let c = 0; c < 5; c++) coins.push({ ...pointAt(track, Math.floor(track.n * f) + c * 4, lane), active: true, timer: 0 });
+  }
+  return {
+    track, laps, karts, boxes, coins, oils: [], rockets: [], rng,
+    phase: 'countdown', countdown: 3, time: 0, finishedCount: 0, events: [],
+  };
+}
+
+export function standings(race) {
+  return [...race.karts].sort((a, b) => {
+    if (a.finished && b.finished) return a.finishTime - b.finishTime;
+    if (a.finished !== b.finished) return a.finished ? -1 : 1;
+    return b.progress - a.progress;
+  });
+}
+
+export const raceScore = (place, coins) => CUP_POINTS[place - 1] * 100 + coins * 10;
+
+function spinOut(race, k) {
+  k.spin = SPIN_TIME;
+  k.drift = 0;
+  k.driftDir = 0;
+  k.boost = 0;
+  race.events.push({ type: 'spin', id: k.id, x: k.x, y: k.y });
+}
+
+function chooseItem(race, k) {
+  const place = standings(race).indexOf(k) + 1;
+  const r = race.rng();
+  const back = (place - 1) / (race.karts.length - 1 || 1); // 0 = primero, 1 = último
+  if (r < 0.5 - back * 0.4) return 'oil';
+  if (r < 0.75 - back * 0.1) return 'turbo';
+  return 'rocket';
+}
+
+function useItem(race, k) {
+  const item = k.item;
+  k.item = null;
+  race.events.push({ type: 'useItem', id: k.id, item });
+  if (item === 'turbo') {
+    k.boost = Math.max(k.boost, 1.5);
+    k.speed = Math.max(k.speed, MAX_SPEED * 1.1);
+  } else if (item === 'oil') {
+    race.oils.push({ x: k.x - Math.cos(k.angle) * 25, y: k.y - Math.sin(k.angle) * 25, ttl: 20, owner: k.id, grace: 1 });
+  } else if (item === 'rocket') {
+    const order = standings(race);
+    const target = order[order.indexOf(k) - 1];
+    race.rockets.push({
+      x: k.x + Math.cos(k.angle) * 20, y: k.y + Math.sin(k.angle) * 20, angle: k.angle,
+      idx: k.idx, owner: k.id, target: target && !target.finished ? target.id : null, ttl: 5,
+    });
+  }
+}
+
+function drive(race, k, inp, dt) {
+  const { track } = race;
+  if (k.spin > 0) {
+    k.spin = Math.max(0, k.spin - dt);
+    k.speed *= Math.pow(0.12, dt);
+  } else {
+    const onRoad = Math.abs(k.lateral) <= track.halfWidth + 6;
+    let top = (onRoad ? MAX_SPEED : OFFROAD_SPEED) * (k.isPlayer ? 1 : 1);
+    if (k.boost > 0) {
+      top = onRoad ? MAX_SPEED * BOOST_MUL : OFFROAD_SPEED * 1.6;
+      k.boost = Math.max(0, k.boost - dt);
+    }
+    const throttle = clamp(inp.throttle ?? 0, -1, 1);
+    if (throttle > 0) k.speed += ACCEL * throttle * (k.boost > 0 ? 2 : 1) * dt;
+    else if (throttle < 0) k.speed -= BRAKE * -throttle * dt;
+    else k.speed -= COAST * dt;
+    if (k.speed > top) k.speed = Math.max(top, k.speed - OVERSPEED_DECAY * dt);
+    k.speed = Math.max(0, k.speed);
+
+    // Derrape: girar a tope a buena velocidad carga chispas; al soltar, miniturbo.
+    const steer = clamp(inp.steer ?? 0, -1, 1);
+    const dir = Math.sign(steer);
+    if (Math.abs(steer) > 0.7 && k.speed > MAX_SPEED * 0.6 && (k.driftDir === 0 || dir === k.driftDir)) {
+      k.driftDir = dir;
+      k.drift += dt;
+    } else if (k.driftDir !== 0) {
+      if (k.drift >= DRIFT_MIN) {
+        const big = k.drift >= DRIFT_BIG;
+        k.boost = Math.max(k.boost, big ? 1.1 : 0.6);
+        race.events.push({ type: 'miniTurbo', id: k.id, big });
+      }
+      k.drift = 0;
+      k.driftDir = 0;
+    }
+    const grip = clamp(k.speed / 90, 0, 1);
+    k.angle += steer * TURN * grip * (k.driftDir ? DRIFT_TURN : 1) * dt;
+    if (inp.useItem && k.item) useItem(race, k);
+  }
+  k.x += Math.cos(k.angle) * k.speed * dt;
+  k.y += Math.sin(k.angle) * k.speed * dt;
+  const b = track.bounds;
+  k.x = clamp(k.x, b.minX, b.maxX);
+  k.y = clamp(k.y, b.minY, b.maxY);
+}
+
+function updateProgress(race, k) {
+  const { track } = race;
+  const N = track.n;
+  const near = nearest(track, k.x, k.y, k.idx);
+  const prev = k.idx;
+  k.idx = near.i;
+  k.lateral = near.lateral;
+  if (prev > N * 0.75 && k.idx < N * 0.25) {
+    if (k.half) {
+      k.lapsDone++;
+      k.half = false;
+      if (k.lapsDone >= 1 && !k.finished) race.events.push({ type: 'lap', id: k.id, lap: k.lapsDone });
+      if (k.lapsDone >= race.laps && !k.finished) {
+        k.finished = true;
+        k.finishTime = race.time;
+        k.place = ++race.finishedCount;
+        race.events.push({ type: 'finish', id: k.id, place: k.place });
+      }
+    }
+  } else if (prev < N * 0.25 && k.idx > N * 0.75) {
+    k.lapsDone--;
+    k.half = true;
+  }
+  if (k.idx > N * 0.35 && k.idx < N * 0.65) k.half = true;
+  k.progress = k.lapsDone * N + k.idx;
+}
+
+function collideKarts(race) {
+  const ks = race.karts;
+  for (let i = 0; i < ks.length; i++) {
+    for (let j = i + 1; j < ks.length; j++) {
+      const a = ks[i], b = ks[j];
+      let dx = b.x - a.x, dy = b.y - a.y;
+      let d = Math.hypot(dx, dy);
+      if (d >= KART_R * 2) continue;
+      if (d < 1e-6) { dx = 1; dy = 0; d = 1e-6; }
+      const nx = dx / d, ny = dy / d, push = (KART_R * 2 - d) / 2 + 0.01;
+      a.x -= nx * push; a.y -= ny * push;
+      b.x += nx * push; b.y += ny * push;
+      a.speed *= 0.97;
+      b.speed *= 0.97;
+      race.events.push({ type: 'bump', a: a.id, b: b.id, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+    }
+  }
+}
+
+/** Avanza la carrera dt segundos. inputs: { [idKart]: { steer: -1..1, throttle: -1..1, useItem } }. */
+export function stepRace(race, inputs, dt) {
+  race.events = [];
+  if (race.phase === 'countdown') {
+    const before = Math.ceil(race.countdown);
+    race.countdown -= dt;
+    const after = Math.ceil(race.countdown);
+    if (after !== before && after > 0) race.events.push({ type: 'count', value: after });
+    if (race.countdown <= 0) {
+      race.phase = 'race';
+      race.events.push({ type: 'go' });
+    }
+    return;
+  }
+  race.time += dt;
+  for (const k of race.karts) drive(race, k, inputs[k.id] ?? {}, dt);
+  collideKarts(race);
+
+  const reach = (o, r) => race.karts.find((k) => (k.x - o.x) ** 2 + (k.y - o.y) ** 2 < (KART_R + r) ** 2);
+  for (const box of race.boxes) {
+    if (!box.active) {
+      box.timer -= dt;
+      if (box.timer <= 0) box.active = true;
+      continue;
+    }
+    const k = reach(box, 12);
+    if (k) {
+      box.active = false;
+      box.timer = 3;
+      if (!k.item) {
+        k.item = chooseItem(race, k);
+        race.events.push({ type: 'item', id: k.id, item: k.item, x: box.x, y: box.y });
+      }
+    }
+  }
+  for (const c of race.coins) {
+    if (!c.active) {
+      c.timer -= dt;
+      if (c.timer <= 0) c.active = true;
+      continue;
+    }
+    const k = reach(c, 8);
+    if (k) {
+      c.active = false;
+      c.timer = 6;
+      k.coins++;
+      race.events.push({ type: 'coin', id: k.id, x: c.x, y: c.y });
+    }
+  }
+  race.oils = race.oils.filter((o) => {
+    o.ttl -= dt;
+    o.grace = Math.max(0, o.grace - dt);
+    if (o.ttl <= 0) return false;
+    const k = race.karts.find((q) => (q.x - o.x) ** 2 + (q.y - o.y) ** 2 < (KART_R + 10) ** 2 && q.spin === 0 && !(q.id === o.owner && o.grace > 0));
+    if (k) {
+      spinOut(race, k);
+      return false;
+    }
+    return true;
+  });
+  race.rockets = race.rockets.filter((r) => {
+    r.ttl -= dt;
+    if (r.ttl <= 0) return false;
+    const target = race.karts.find((k) => k.id === r.target);
+    let aim;
+    if (target) aim = { x: target.x, y: target.y };
+    else {
+      r.idx = nearest(race.track, r.x, r.y, r.idx).i;
+      aim = race.track.pts[(r.idx + 8) % race.track.n];
+    }
+    const want = Math.atan2(aim.y - r.y, aim.x - r.x);
+    r.angle += clamp(angleDiff(want, r.angle), -6 * dt, 6 * dt);
+    r.x += Math.cos(r.angle) * ROCKET_SPEED * dt;
+    r.y += Math.sin(r.angle) * ROCKET_SPEED * dt;
+    const hit = race.karts.find((k) => k.id !== r.owner && (k.x - r.x) ** 2 + (k.y - r.y) ** 2 < (KART_R + 8) ** 2);
+    if (hit) {
+      if (hit.spin === 0) spinOut(race, hit);
+      race.events.push({ type: 'boom', x: r.x, y: r.y });
+      return false;
+    }
+    return true;
+  });
+  for (const k of race.karts) updateProgress(race, k);
+}
