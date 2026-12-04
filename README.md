@@ -8,6 +8,7 @@ Colección de minijuegos originales para ordenador y móvil, como app web instal
 | 🧱 **Rompebloques** | Mueve la pala con el ratón, el dedo o las flechas. Toca o pulsa espacio para lanzar. 10 niveles con ladrillos de metal (irrompibles) y explosivos (✸, rompen los de alrededor en cadena). Atrapa mejoras: ↔ pala ancha, ✦ multibola, ♥ vida. |
 | 🤖 **Corredor sin fin** | Toca o pulsa espacio para saltar (doble salto en el aire). Salta los bloques, pasa por debajo de los drones y recoge monedas (10 puntos cada una). El cielo pasa de día a noche mientras avanzas. |
 | 🃏 **Parejas** | Da la vuelta a dos cartas por turno y encuentra todas las parejas. Las parejas seguidas suman combo, y cada nivel se puntúa con 1 a 3 estrellas según las jugadas. |
+| 🏎️ **Derrape Total** | Carreras de karts con cámara detrás del coche: copa de 3 circuitos (Pradera Veloz, Dunas Doradas y Ciudad Neón) contra 5 rivales, a 3 vueltas. El kart acelera solo; gira con las flechas o tocando a la izquierda/derecha de la pantalla, ↓ frena. Mantén el giro en las curvas para derrapar: al soltar, miniturbo. Las cajas dan turbo ⚡, mancha de aceite 🛢️ o cohete 🚀 (espacio o el botón redondo). Puntos por puesto en cada carrera + monedas; el total de la copa va al ranking. Los karts son una hoja de sprites hecha con Gemini (`src/games/kart/karts.png`). |
 
 Cada juego guarda tu mejor puntuación en el dispositivo. Los juegos tienen sonido (generado, sin ficheros de audio) y vibración en el móvil; el botón 🔊 los silencia.
 

@@ -1,7 +1,7 @@
 // Service worker: guarda la app para que funcione sin conexión.
 // Estrategia: red primero (para recibir actualizaciones) con respaldo en caché si no hay red o tarda > 3 s.
 // Al cambiar ficheros, sube CACHE para forzar la recarga de la caché.
-const CACHE = 'mj-v3';
+const CACHE = 'mj-v4';
 const ASSETS = [
   './',
   'index.html',
@@ -31,6 +31,12 @@ const ASSETS = [
   'src/games/bricks/logic.js',
   'src/games/memory/game.js',
   'src/games/memory/logic.js',
+  'src/games/kart/game.js',
+  'src/games/kart/logic.js',
+  'src/games/kart/bots.js',
+  'src/games/kart/tracks.js',
+  'src/games/kart/render.js',
+  'src/games/kart/karts.png',
   'src/games/runner/game.js',
   'src/games/runner/logic.js',
   'src/games/snake/bots.js',

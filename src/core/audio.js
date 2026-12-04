@@ -117,7 +117,58 @@ const SOUNDS = {
   miss: () => tone({ freq: 240, to: 180, dur: 0.15, type: 'triangle', vol: 0.2 }),
   win: () => [523, 659, 784, 1047].forEach((f, i) => tone({ freq: f, dur: 0.16, type: 'square', vol: 0.12, delay: i * 0.11 })),
   lose: () => [392, 330, 262].forEach((f, i) => tone({ freq: f, dur: 0.2, type: 'triangle', vol: 0.25, delay: i * 0.16 })),
+  // Karts
+  count: () => tone({ freq: 440, dur: 0.18, type: 'square', vol: 0.15 }),
+  go: () => tone({ freq: 880, dur: 0.45, type: 'square', vol: 0.15 }),
+  item: () => [0, 0.05, 0.1, 0.15].forEach((d, i) => tone({ freq: 600 + i * 150, dur: 0.05, type: 'square', vol: 0.08, delay: d })),
+  miniTurbo: () => tone({ freq: 300, to: 900, dur: 0.25, type: 'sawtooth', vol: 0.08 }),
+  spin: () => { tone({ freq: 700, to: 150, dur: 0.6, type: 'triangle', vol: 0.25 }); noise({ dur: 0.25, vol: 0.2, freq: 2000 }); },
+  rocket: () => noise({ dur: 0.35, vol: 0.25, freq: 3000 }),
+  bump: () => noise({ dur: 0.08, vol: 0.2, freq: 800 }),
+  lap: () => { tone({ freq: 784, dur: 0.1, type: 'square', vol: 0.12 }); tone({ freq: 1047, dur: 0.18, type: 'square', vol: 0.12, delay: 0.1 }); },
 };
+
+/** Motor continuo cuyo tono sube con la velocidad. set(0..1, turbo); stop() al salir. */
+export function createEngine() {
+  let osc = null, osc2 = null, gain = null, filter = null;
+  const ensure = (a) => {
+    if (osc) return;
+    osc = a.createOscillator();
+    osc2 = a.createOscillator();
+    osc.type = 'sawtooth';
+    osc2.type = 'square';
+    filter = a.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 700;
+    gain = a.createGain();
+    gain.gain.value = 0;
+    osc.connect(filter);
+    osc2.connect(filter);
+    filter.connect(gain).connect(master);
+    osc.start();
+    osc2.start();
+  };
+  return {
+    set(speed01, boosting = false) {
+      const a = ctx;
+      if (!a || a.state !== 'running') return;
+      ensure(a);
+      const now = a.currentTime;
+      const on = !muted();
+      osc.frequency.setTargetAtTime(48 + speed01 * 95 + (boosting ? 30 : 0), now, 0.06);
+      osc2.frequency.setTargetAtTime((48 + speed01 * 95) * 0.5, now, 0.06);
+      gain.gain.setTargetAtTime(on ? 0.05 + speed01 * 0.05 : 0, now, 0.08);
+    },
+    stop() {
+      if (!osc) return;
+      const now = ctx.currentTime;
+      gain.gain.setTargetAtTime(0, now, 0.05);
+      osc.stop(now + 0.3);
+      osc2.stop(now + 0.3);
+      osc = null;
+    },
+  };
+}
 
 const lastPlayed = new Map();
 /** Plays a named effect; the same effect at most every `minGap` seconds. */

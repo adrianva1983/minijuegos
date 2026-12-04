@@ -21,7 +21,7 @@ const SPACING = 10; // separación de la línea central muestreada
 const SPIN_TIME = 1.0;
 const ROCKET_SPEED = 520;
 
-export const KART_COLORS = ['#ffcf3f', '#ff5c7a', '#4be3c1', '#5cb8ff', '#b18cff', '#ff9f43'];
+export const KART_COLORS = ['#ffcf3f', '#ff5c7a', '#4cd964', '#5cb8ff', '#b18cff', '#ff9f43'];
 export const KART_NAMES = ['Tú', 'Bólido', 'Turbina', 'Petardo', 'Gominola', 'Tornillo'];
 
 const catmull = (p0, p1, p2, p3, t) => {

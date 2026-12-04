@@ -310,3 +310,26 @@ body {
   .memory-card.shake, .memory-card.pop, .combo-pop { animation: none; }
 }
 .overlay-card p.stars { font-size: 2.2rem; color: var(--accent); letter-spacing: 0.15em; margin: 0 0 6px; text-shadow: 0 0 16px rgba(255, 207, 63, 0.5); }
+
+/* Derrape Total: botón del objeto */
+.kart-item {
+  position: absolute;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(18px, env(safe-area-inset-bottom));
+  z-index: 10;
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.85);
+  background: rgba(20, 18, 43, 0.65);
+  font-size: 2.2rem;
+  line-height: 1;
+  cursor: pointer;
+  touch-action: none;
+  box-shadow: 0 0 18px rgba(255, 207, 63, 0.6);
+}
+.kart-item.empty {
+  border-color: rgba(255, 255, 255, 0.3);
+  box-shadow: none;
+  opacity: 0.55;
+}
