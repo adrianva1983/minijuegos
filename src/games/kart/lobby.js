@@ -1,0 +1,166 @@
+// Ventanas de la carrera online: entrar (crear o unirse a una sala) y la sala de espera.
+import { KART_COLORS } from './logic.js';
+import { TRACKS } from './tracks.js';
+import { normalizeCode, MAX_PLAYERS } from './net.js';
+import { validateName } from '../../core/ranking-logic.js';
+
+function card(root, title) {
+  const el = document.createElement('div');
+  el.className = 'overlay';
+  el.addEventListener('pointerdown', (e) => e.stopPropagation());
+  const box = document.createElement('div');
+  box.className = 'overlay-card';
+  const h = document.createElement('h2');
+  h.textContent = title;
+  box.appendChild(h);
+  el.appendChild(box);
+  root.appendChild(el);
+  return { el, box, h, close: () => el.remove() };
+}
+
+function button(label, primary, onClick) {
+  const b = document.createElement('button');
+  b.className = primary ? 'btn btn-primary' : 'btn';
+  b.textContent = label;
+  b.addEventListener('click', (e) => { e.stopPropagation(); onClick(); });
+  return b;
+}
+
+function para(text, cls) {
+  const p = document.createElement('p');
+  if (cls) p.className = cls;
+  p.textContent = text;
+  return p;
+}
+
+const ERRORS = {
+  'bad-code': 'El código tiene 4 letras.',
+  'no-room': 'No existe ninguna sala con ese código.',
+  full: 'La sala está llena (6 pilotos).',
+  busy: 'No se ha podido crear la sala. Prueba otra vez.',
+  'not-configured': 'El juego online no está configurado.',
+};
+export const errorText = (e) => ERRORS[e?.code] ?? 'Sin conexión. Inténtalo más tarde.';
+
+/**
+ * Crear o unirse a una sala. onCreate(nombre) y onJoin(código, nombre) devuelven promesas;
+ * si fallan, se enseña el error y se puede reintentar.
+ */
+export function showOnlineMenu(root, { name, code = '', onCreate, onJoin, onBack }) {
+  const c = card(root, '🌐 Carrera online');
+  c.box.appendChild(para('Corre contra tus amigos: uno crea la sala y los demás entran con el código.'));
+  const nameIn = document.createElement('input');
+  nameIn.className = 'name-input';
+  nameIn.maxLength = 20;
+  nameIn.autocomplete = 'nickname';
+  nameIn.placeholder = 'Tu nombre';
+  nameIn.setAttribute('aria-label', 'Tu nombre');
+  nameIn.value = name;
+  const codeIn = document.createElement('input');
+  codeIn.className = 'name-input code-input';
+  codeIn.maxLength = 4;
+  codeIn.autocomplete = 'off';
+  codeIn.placeholder = 'CÓDIGO';
+  codeIn.setAttribute('aria-label', 'Código de la sala');
+  codeIn.value = code;
+  codeIn.addEventListener('input', () => { codeIn.value = normalizeCode(codeIn.value); });
+  const err = para('', 'form-error');
+  err.setAttribute('role', 'alert');
+  const row = document.createElement('div');
+  row.className = 'overlay-buttons';
+  let busy = false;
+  const run = async (fn) => {
+    if (busy) return;
+    const v = validateName(nameIn.value);
+    if (!v.ok) {
+      err.textContent = v.error;
+      nameIn.focus();
+      return;
+    }
+    busy = true;
+    err.textContent = 'Conectando…';
+    try {
+      await fn(v.name);
+    } catch (e) {
+      err.textContent = errorText(e);
+    } finally {
+      busy = false;
+    }
+  };
+  const create = button('Crear sala', !code, () => run((n) => onCreate(n)));
+  const join = button('Unirme', !!code, () => run((n) => onJoin(normalizeCode(codeIn.value), n)));
+  const joinRow = document.createElement('div');
+  joinRow.className = 'join-row';
+  joinRow.append(codeIn, join);
+  codeIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') join.click(); });
+  row.append(create, joinRow, button('Volver', false, onBack));
+  c.box.append(nameIn, row, err);
+  (code ? join : nameIn).focus();
+  return c.close;
+}
+
+/**
+ * Sala de espera. Se actualiza con update(players, meta).
+ * El anfitrión elige circuito y empieza; los demás esperan.
+ */
+export function showLobby(root, { room, track, onTrack, onStart, onLeave }) {
+  const c = card(root, `Sala ${room.code}`);
+  c.h.classList.add('lobby-title');
+  const share = para('Pasa el código a tus amigos: entran en 🌐 Carrera online → Unirme.');
+  const list = document.createElement('ul');
+  list.className = 'lobby-list';
+  const info = para('');
+  const row = document.createElement('div');
+  row.className = 'overlay-buttons';
+  const link = `${location.origin}${location.pathname}?sala=${room.code}#kart`;
+  const copy = button('🔗 Compartir enlace', false, async () => {
+    try {
+      if (navigator.share) await navigator.share({ title: 'Derrape Total', text: `¡Echamos una carrera! Sala ${room.code}`, url: link });
+      else {
+        await navigator.clipboard.writeText(link);
+        copy.textContent = '✓ Enlace copiado';
+      }
+    } catch { /* cancelado */ }
+  });
+  let trackIdx = track;
+  const trackBtn = button('', false, () => {
+    trackIdx = (trackIdx + 1) % TRACKS.length;
+    paintTrack();
+    onTrack?.(trackIdx);
+  });
+  const paintTrack = () => { trackBtn.textContent = `Circuito: ${TRACKS[trackIdx].name} ▸`; };
+  paintTrack();
+  const start = button('¡Empezar carrera!', true, () => {
+    start.disabled = true;
+    onStart(trackIdx);
+  });
+  if (room.isHost) row.append(start, trackBtn);
+  row.append(copy, button('Salir de la sala', !room.isHost, onLeave));
+  c.box.append(share, list, info, row);
+  (room.isHost ? start : row.querySelector('.btn-primary'))?.focus();
+
+  return {
+    close: c.close,
+    update(players, meta) {
+      const bySlot = new Map(Object.values(players ?? {}).map((p) => [Number(p.slot), p.name]));
+      list.textContent = '';
+      for (let n = 0; n < MAX_PLAYERS; n++) {
+        const li = document.createElement('li');
+        const dot = document.createElement('span');
+        dot.className = 'lobby-dot';
+        dot.style.background = KART_COLORS[n];
+        li.appendChild(dot);
+        const name = bySlot.get(n);
+        li.append(name ? `${name}${n === 0 ? ' 👑' : ''}${n === room.slot ? ' (tú)' : ''}` : 'Piloto de la máquina');
+        if (!name) li.className = 'bot';
+        list.appendChild(li);
+      }
+      if (room.isHost) {
+        start.disabled = false;
+        info.textContent = bySlot.size < 2 ? 'Esperando a que entre alguien… (puedes empezar ya contra la máquina)' : `${bySlot.size} pilotos listos.`;
+      } else {
+        info.textContent = meta?.state === 'racing' ? 'Hay una carrera en marcha: entrarás en la siguiente.' : 'Esperando a que el anfitrión empiece…';
+      }
+    },
+  };
+}

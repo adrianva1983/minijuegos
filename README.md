@@ -8,7 +8,7 @@ Colección de minijuegos originales para ordenador y móvil, como app web instal
 | 🧱 **Rompebloques** | Mueve la pala con el ratón, el dedo o las flechas. Toca o pulsa espacio para lanzar. 10 niveles con ladrillos de metal (irrompibles) y explosivos (✸, rompen los de alrededor en cadena). Atrapa mejoras: ↔ pala ancha, ✦ multibola, ♥ vida. |
 | 🤖 **Corredor sin fin** | Toca o pulsa espacio para saltar (doble salto en el aire). Salta los bloques, pasa por debajo de los drones y recoge monedas (10 puntos cada una). El cielo pasa de día a noche mientras avanzas. |
 | 🃏 **Parejas** | Da la vuelta a dos cartas por turno y encuentra todas las parejas. Las parejas seguidas suman combo, y cada nivel se puntúa con 1 a 3 estrellas según las jugadas. |
-| 🏎️ **Derrape Total** | Carreras de karts con cámara detrás del coche: copa de 3 circuitos (Pradera Veloz, Dunas Doradas y Ciudad Neón) contra 5 rivales, a 3 vueltas, con semáforo de salida. El kart acelera solo; gira con las flechas o tocando a la izquierda/derecha de la pantalla, ↓ frena. Mantén el giro en las curvas para derrapar: al soltar, miniturbo. Las placas de flechas dan turbo; cuidado con los obstáculos (neumáticos, barriles, bloques) y con el barro, la arena o los charcos, que frenan. Las burbujas de objeto enseñan lo que dan: turbo ⚡, mancha de aceite 🛢️ o cohete 🚀; elige cuál coger y úsalo con espacio o el botón redondo. Puntos por puesto en cada carrera + monedas; el total de la copa va al ranking. Karts, decorado y objetos son hojas de sprites hechas con Gemini (`src/games/kart/karts.png`, `decor.webp`, `items.webp`). |
+| 🏎️ **Derrape Total** | Carreras de karts con cámara detrás del coche: copa de 3 circuitos (Pradera Veloz, Dunas Doradas y Ciudad Neón) contra 5 rivales, a 3 vueltas, con semáforo de salida. El kart acelera solo; gira con las flechas o tocando a la izquierda/derecha de la pantalla, ↓ frena. Mantén el giro en las curvas para derrapar: al soltar, miniturbo. Las placas de flechas dan turbo; cuidado con los obstáculos (neumáticos, barriles, bloques) y con el barro, la arena o los charcos, que frenan. Las burbujas de objeto enseñan lo que dan: turbo ⚡, mancha de aceite 🛢️ o cohete 🚀; elige cuál coger y úsalo con espacio o el botón redondo. Puntos por puesto en cada carrera + monedas; el total de la copa va al ranking. **🌐 Carrera online**: uno crea una sala y pasa el código de 4 letras (o el enlace); hasta 6 pilotos corren a la vez desde su móvil u ordenador y los huecos los ocupan pilotos de la máquina. No hace falta cuenta. Karts, decorado y objetos son hojas de sprites hechas con Gemini (`src/games/kart/karts.png`, `decor.webp`, `items.webp`). |
 
 Cada juego guarda tu mejor puntuación en el dispositivo. Los juegos tienen sonido (generado, sin ficheros de audio) y vibración en el móvil; el botón 🔊 los silencia.
 
@@ -21,6 +21,14 @@ Usa el proyecto de Firebase **minijuegos-3b24c** (plan gratuito Spark):
 - *Authentication*: proveedor Google activado y `adrianva1983.github.io` en dominios autorizados.
 - *Firestore* (Madrid, europe-southwest1): `players/{uid}` con el nombre y `scores/{juego}/entries/{uid}` con la puntuación. No se guarda ni el correo ni la foto.
 - Reglas en `firestore.rules`: si las cambias, pégalas en *Firestore → Reglas* y pulsa *Publicar*.
+
+### Carreras online
+
+Las salas de Derrape Total usan **Realtime Database** (Bélgica, europe-west1) del mismo proyecto, con cuentas *anónimas* que solo duran lo que la pestaña (no tocan la sesión de Google ni el ranking).
+- *Authentication*: proveedor **Anónimo** activado (con limpieza automática de cuentas de más de 30 días).
+- La URL de la base de datos está en `databaseURL` de `src/firebase-config.js`.
+- Reglas en `database.rules.json`: si las cambias, pégalas en *Realtime Database → Reglas* y pulsa *Publicar*.
+- Cada dispositivo simula su kart y manda su estado 10 veces por segundo (`src/games/kart/net.js`); el anfitrión lleva además los karts de la máquina. Los demás karts se dibujan interpolando entre paquetes. Las salas se borran solas cuando el anfitrión se va.
 
 ## Arrancar en tu ordenador
 
@@ -68,4 +76,4 @@ Si cambias ficheros, sube `CACHE` en `sw.js` (por ejemplo de `mj-v2` a `mj-v3`) 
 
 ### Depurar
 
-Con `?debug` en la dirección se activan ayudas para probar: `window.__snakeWorld()` y `window.__runnerRun()` en la consola, y `?debug&level=N` empieza Rompebloques en el nivel N.
+Con `?debug` en la dirección se activan ayudas para probar: `window.__snakeWorld()` y `window.__runnerRun()` en la consola, y `?debug&level=N` empieza Rompebloques en el nivel N. En Derrape Total: `?debug&track=N` elige circuito, `?debug&auto` deja tu kart en piloto automático, y `window.__kartRace()` / `window.__kartNet()` dan la carrera y la sala online.

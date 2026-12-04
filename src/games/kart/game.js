@@ -1,4 +1,8 @@
-import { createRace, stepRace, standings, raceScore, CUP_POINTS, MAX_SPEED, LAPS, KART_NAMES } from './logic.js';
+import { createRace, stepRace, standings, raceScore, nearest, CUP_POINTS, MAX_SPEED, LAPS, KART_NAMES } from './logic.js';
+import { packKart, unpackKart, pushSnapshot, sampleBuffer, applySnapshot, raceNames, normalizeCode, SEND_EVERY, INTERP_DELAY } from './net.js';
+import { createRoom, joinRoom } from './room.js';
+import { showOnlineMenu, showLobby } from './lobby.js';
+import { currentUser } from '../../core/online.js';
 import { botInput } from './bots.js';
 import { createRenderer } from './render.js';
 import { TRACKS } from './tracks.js';
@@ -17,6 +21,13 @@ const ordinal = (n) => `${n}.º`;
 const MEDAL = ['🥇', '🥈', '🥉'];
 const PLACE_COLOR = ['#ffcf3f', '#dfe6f0', '#e09a5b'];
 const CONFETTI = ['#ffcf3f', '#ff5c7a', '#4cd964', '#5cb8ff', '#b18cff', '#ff9f43'];
+
+const NAME_KEY = 'mj:kart-name';
+const savedName = () => {
+  try { return localStorage.getItem(NAME_KEY) || currentUser()?.name || ''; } catch { return ''; }
+};
+const rememberName = (n) => { try { localStorage.setItem(NAME_KEY, n); } catch { /* sin almacenamiento */ } };
+const r1 = (v) => Math.round(v * 10) / 10;
 
 const KMH = 0.4; // unidades del mundo por segundo -> km/h que se muestran (300 -> 120 km/h)
 const GAUGE_MAX = 200;
@@ -165,6 +176,7 @@ export default {
     root.appendChild(itemBtn);
 
     const debug = location.search.includes('debug');
+    const autopilot = debug && location.search.includes('auto'); // pruebas: tu kart lo lleva la máquina
     const startTrack = debug ? clamp(Number(new URLSearchParams(location.search).get('track')) || 0, 0, TRACKS.length - 1) : 0;
 
     let raceIdx = startTrack;
@@ -172,11 +184,16 @@ export default {
     let state = 'intro'; // intro | racing | results
     let t = 0, finishTimer = 0, steerKey = 0, useQueued = false, flash = 0, flashColor = '92,184,255';
     let goTimer = 0, shownKmh = 0, wasOff = false;
+    let meId = 0; // kart que maneja este dispositivo
+    let net = null; // partida online: { room, players, meta, raceNo, humans, bufs, sendT, lobby, closeOverlay, track, waited }
     const cup = { points: KART_NAMES.map(() => 0), score: 0 };
-    if (debug) window.__kartRace = () => race; // solo para pruebas
+    if (debug) {
+      window.__kartRace = () => race; // solo para pruebas
+      window.__kartNet = () => net;
+    }
 
     const paintItem = () => {
-      const item = race?.karts[0].item;
+      const item = race?.karts[meId].item;
       itemBtn.textContent = item ? ITEM_ICON[item] : '';
       itemBtn.classList.toggle('empty', !item);
       itemBtn.title = item ? `Usar: ${ITEM_NAME[item]} (espacio)` : 'Sin objeto';
@@ -191,10 +208,15 @@ export default {
 
     function startRace(i) {
       raceIdx = i;
+      meId = 0;
       race = createRace({ trackIndex: i, seed: (Date.now() ^ (i * 7919)) >>> 0 });
+      setupRace(i, `Carrera ${i + 1}/3 · ${race.track.name}`);
+    }
+
+    function setupRace(i, title) {
       renderer = createRenderer(race.track, i + 1);
       renderer.resize(view.width, view.height);
-      renderer.follow(race.karts[0], 0);
+      renderer.follow(race.karts[meId], 0);
       particles.clear();
       ui.clear();
       finishTimer = 0;
@@ -202,7 +224,7 @@ export default {
       shownKmh = 0;
       wasOff = false;
       state = 'racing';
-      toasts.show(`Carrera ${i + 1}/3 · ${race.track.name}`, '#ffcf3f', 2.6);
+      toasts.show(title, '#ffcf3f', 2.6);
       paintItem();
     }
     view.onResize((w, h) => renderer?.resize(w, h));
@@ -229,11 +251,11 @@ export default {
     };
 
     function handleEvents() {
-      const me = race.karts[0];
+      const me = race.karts[meId];
       for (const e of race.events) {
         if (e.type === 'count') sfx('count');
         else if (e.type === 'go') { sfx('go'); goTimer = 1; }
-        else if (e.type === 'item' && e.id === 0) {
+        else if (e.type === 'item' && e.id === meId) {
           sfx('item');
           paintItem();
           toasts.show(`${ITEM_ICON[e.item]} ${ITEM_NAME[e.item]}`, '#f4f1ff', 1.4);
@@ -242,23 +264,23 @@ export default {
         }
         else if (e.type === 'item') burstAt(e.x, e.y, { count: 8, color: '#b18cff', speed: 40, life: 0.4 });
         else if (e.type === 'useItem' && e.item === 'rocket') sfx('rocket');
-        else if (e.type === 'useItem' && e.id === 0 && e.item === 'turbo') sfx('miniTurbo');
-        else if (e.type === 'miniTurbo' && e.id === 0) { sfx('miniTurbo'); flash = 0.15; flashColor = e.big ? '255,159,67' : '92,184,255'; }
-        else if (e.type === 'pad' && e.id === 0) { sfx('pad'); flash = 0.12; flashColor = '56,249,215'; }
+        else if (e.type === 'useItem' && e.id === meId && e.item === 'turbo') sfx('miniTurbo');
+        else if (e.type === 'miniTurbo' && e.id === meId) { sfx('miniTurbo'); flash = 0.15; flashColor = e.big ? '255,159,67' : '92,184,255'; }
+        else if (e.type === 'pad' && e.id === meId) { sfx('pad'); flash = 0.12; flashColor = '56,249,215'; }
         else if (e.type === 'crash') {
           burstAt(e.x, e.y, { count: 12, color: '#ffe08a', speed: 80, life: 0.35 });
-          if (e.id === 0) { sfx('crash'); shake.add(10); vibrate(80); }
-        } else if (e.type === 'mud' && e.id === 0) sfx('mud', 0.3);
-        else if (e.type === 'coin' && e.id === 0) { sfx('coin'); burstAt(e.x, e.y, { count: 6, color: '#ffcf3f', speed: 50, life: 0.35 }); }
+          if (e.id === meId) { sfx('crash'); shake.add(10); vibrate(80); }
+        } else if (e.type === 'mud' && e.id === meId) sfx('mud', 0.3);
+        else if (e.type === 'coin' && e.id === meId) { sfx('coin'); burstAt(e.x, e.y, { count: 6, color: '#ffcf3f', speed: 50, life: 0.35 }); }
         else if (e.type === 'spin') {
           burstAt(e.x, e.y, { count: 14, color: '#ff9f43', speed: 70, life: 0.5 });
-          if (e.id === 0) { sfx('spin'); vibrate(60); shake.add(6); }
+          if (e.id === meId) { sfx('spin'); vibrate(60); shake.add(6); }
         } else if (e.type === 'boom') burstAt(e.x, e.y, { count: 18, color: '#ff5c7a', speed: 90, life: 0.5 });
-        else if (e.type === 'bump' && (e.a === 0 || e.b === 0)) sfx('bump', 0.25);
-        else if (e.type === 'lap' && e.id === 0 && e.lap < race.laps) {
+        else if (e.type === 'bump' && (e.a === meId || e.b === meId)) sfx('bump', 0.25);
+        else if (e.type === 'lap' && e.id === meId && e.lap < race.laps) {
           sfx('lap');
           toasts.show(e.lap === race.laps - 1 ? '¡Última vuelta!' : `Vuelta ${e.lap + 1}`, '#ffcf3f', 1.8);
-        } else if (e.type === 'finish' && e.id === 0) {
+        } else if (e.type === 'finish' && e.id === meId) {
           sfx(e.place <= 3 ? 'win' : 'lose');
           toasts.show(`¡Meta! ${ordinal(e.place)}`, '#4be3c1', 3);
           if (e.place <= 3) {
@@ -268,7 +290,7 @@ export default {
           }
         }
       }
-      if (race.events.some((e) => e.type === 'useItem' && e.id === 0)) paintItem();
+      if (race.events.some((e) => e.type === 'useItem' && e.id === meId)) paintItem();
     }
 
     function showResults() {
@@ -276,7 +298,7 @@ export default {
       engine.set(0);
       const order = standings(race);
       order.forEach((k, i) => { cup.points[k.id] += CUP_POINTS[i]; });
-      const me = race.karts[0];
+      const me = race.karts[meId];
       const place = order.indexOf(me) + 1;
       const pts = raceScore(place, me.coins);
       cup.score += pts;
@@ -318,10 +340,15 @@ export default {
       flash = Math.max(0, flash - dt);
       goTimer = Math.max(0, goTimer - dt);
       if (state !== 'racing') return;
-      const me = race.karts[0];
+      const me = race.karts[meId];
       const inputs = {};
-      for (const k of race.karts) inputs[k.id] = k.isPlayer && !k.finished ? playerInput() : botInput(race, k);
+      for (const k of race.karts) {
+        if (race.remote.has(k.id)) continue;
+        inputs[k.id] = k.isPlayer && !k.finished && !autopilot ? playerInput() : botInput(race, k);
+      }
+      if (net) netBefore();
       stepRace(race, inputs, dt);
+      if (net) netAfter(dt);
       handleEvents();
       renderer.follow(me, dt);
       shownKmh += (me.speed * KMH - shownKmh) * Math.min(1, dt * 10);
@@ -352,7 +379,16 @@ export default {
       wasOff = race.phase === 'race' && me.offroad;
       if (me.finished) {
         finishTimer += dt;
-        if (finishTimer > 2.8) showResults();
+        if (!net && finishTimer > 2.8) showResults();
+        else if (net && finishTimer > 2.8) {
+          // Online: se espera a que lleguen los demás (como mucho 25 s).
+          const allIn = [...net.humans].every((id) => race.karts[id].finished);
+          if (allIn || finishTimer > 25) showOnlineResults();
+          else if (!net.waited) {
+            net.waited = true;
+            toasts.show('Esperando a los demás…', '#f4f1ff', 3);
+          }
+        }
       }
       const place = standings(race).indexOf(me) + 1;
       hud.set(race.phase === 'countdown' ? race.track.name : `Vuelta ${clamp(me.lapsDone + 1, 1, LAPS)}/${LAPS} · ${ordinal(place)}/6 · 🪙 ${me.coins}`);
@@ -370,7 +406,7 @@ export default {
       ctx.translate(off.x, off.y);
       renderer.draw(ctx, w, h, race, t, particles);
       ctx.restore();
-      const me = race.karts[0];
+      const me = race.karts[meId];
       if (me.boost > 0 && race.phase === 'race') {
         // Líneas de velocidad desde el centro hacia los bordes
         ctx.save();
@@ -438,16 +474,210 @@ export default {
 
     const stop = startLoop(update, render);
 
-    showOverlay(root, {
-      title: '🏎️ Derrape Total',
-      text: 'Copa de 3 circuitos contra 5 rivales.\nEl 1.º suma 15 puntos, el 2.º 12, el 3.º 10…\nDerrapa en las curvas para coger turbo.',
-      buttons: [
-        { label: '¡A correr!', onClick: () => startRace(startTrack) },
-        { label: 'Volver al menú', onClick: exit },
-      ],
-    });
+    // ---------- Carrera online ----------
+    function showIntro() {
+      showOverlay(root, {
+        title: '🏎️ Derrape Total',
+        text: 'Copa de 3 circuitos contra 5 rivales.\nEl 1.º suma 15 puntos, el 2.º 12, el 3.º 10…\nDerrapa en las curvas para coger turbo.',
+        buttons: [
+          { label: '¡A correr!', onClick: () => { cup.points.fill(0); cup.score = 0; startRace(startTrack); } },
+          { label: '🌐 Carrera online', onClick: () => openOnline() },
+          { label: 'Volver al menú', onClick: exit },
+        ],
+      });
+    }
+
+    function openOnline(code = '') {
+      state = 'intro';
+      const close = showOnlineMenu(root, {
+        name: savedName(),
+        code,
+        onCreate: async (name) => {
+          rememberName(name);
+          const room = await createRoom(name);
+          close();
+          enterRoom(room);
+        },
+        onJoin: async (c, name) => {
+          rememberName(name);
+          const room = await joinRoom(c, name);
+          close();
+          enterRoom(room);
+        },
+        onBack: () => { close(); showIntro(); },
+      });
+    }
+
+    function enterRoom(room) {
+      net = { room, players: {}, meta: null, raceNo: 0, humans: new Set(), bufs: new Map(), sendT: 0, lobby: null, closeOverlay: null, track: 0, waited: false };
+      const mine = net;
+      room.onPlayers((p) => { if (net === mine) playersChanged(p); });
+      room.onMeta((m) => { if (net === mine) metaChanged(m); });
+      room.onKart((n, arr) => {
+        const s = unpackKart(arr);
+        if (net !== mine || !s || s.race !== net.raceNo || !race?.remote.has(n)) return;
+        if (!net.bufs.has(n)) net.bufs.set(n, []);
+        pushSnapshot(net.bufs.get(n), s);
+      });
+      room.onFx(addFx, removeFx);
+      showRoomLobby();
+    }
+
+    function showRoomLobby() {
+      net.closeOverlay?.();
+      net.closeOverlay = null;
+      net.lobby?.close();
+      net.lobby = showLobby(root, {
+        room: net.room,
+        track: net.track,
+        onTrack: (t) => { net.track = t; },
+        onStart: (t) => hostStart(t),
+        onLeave: leaveRoom,
+      });
+      net.lobby.update(net.players, net.meta);
+    }
+
+    function hostStart(track) {
+      net.track = track;
+      net.room.startRace({ track, seed: Math.floor(Math.random() * 2 ** 31), race: (net.meta?.race ?? 0) + 1 })
+        .catch(() => toasts.show('Sin conexión', '#ff8a99', 2));
+    }
+
+    function playersChanged(p) {
+      net.players = p;
+      net.lobby?.update(p, net.meta);
+      if (!race || state !== 'racing') return;
+      const now = new Set(Object.values(p).map((q) => Number(q.slot)));
+      for (const id of [...net.humans]) {
+        if (now.has(id) || id === meId) continue;
+        // Alguien se ha ido a mitad de carrera: su kart pasa a ser de la máquina (lo lleva el anfitrión).
+        net.humans.delete(id);
+        if (net.room.isHost) race.remote.delete(id);
+        toasts.show(`${race.karts[id].name} ha salido`, '#f4f1ff', 2);
+      }
+    }
+
+    function metaChanged(m) {
+      if (!m) {
+        // El anfitrión ha cerrado la sala (o se ha ido).
+        const room = net.room;
+        dropNet();
+        room.leave();
+        state = 'intro';
+        showOverlay(root, { title: 'Sala cerrada', text: 'El anfitrión ha salido de la sala.', buttons: [{ label: 'Vale', onClick: showIntro }] });
+        return;
+      }
+      const first = !net.meta;
+      net.meta = m;
+      net.track = m.track ?? net.track;
+      // Quien entra con una carrera ya en marcha espera a la siguiente.
+      if (first && m.state === 'racing' && !net.room.isHost) net.raceNo = m.race;
+      if (m.state === 'racing' && m.race > net.raceNo) startOnline(m);
+      else net.lobby?.update(net.players, m);
+    }
+
+    function startOnline(m) {
+      net.raceNo = m.race;
+      net.bufs.clear();
+      net.sendT = 0;
+      net.waited = false;
+      net.lobby?.close();
+      net.lobby = null;
+      net.closeOverlay?.();
+      net.closeOverlay = null;
+      net.humans = new Set(Object.values(net.players).map((p) => Number(p.slot)));
+      meId = net.room.slot;
+      race = createRace({ trackIndex: m.track, seed: m.seed, playerId: meId, names: raceNames(net.players) });
+      // Aquí solo se simulan el kart propio y, en el anfitrión, los de la máquina.
+      for (const k of race.karts) if (k.id !== meId && (net.humans.has(k.id) || !net.room.isHost)) race.remote.add(k.id);
+      race.countdown = clamp((m.startAt - net.room.serverNow()) / 1000, 0.5, 6);
+      raceIdx = m.track;
+      setupRace(m.track, `Online · ${race.track.name}`);
+    }
+
+    /** Coloca los karts de los demás donde estaban hace un instante (entre dos paquetes recibidos). */
+    function netBefore() {
+      for (const id of race.remote) {
+        const s = sampleBuffer(net.bufs.get(id) ?? [], race.time - INTERP_DELAY);
+        if (s) applySnapshot(race, race.karts[id], s);
+      }
+    }
+
+    /** Envía lo que ha pasado en este dispositivo: objetos lanzados, manchas pisadas y el estado de sus karts. */
+    function netAfter(dt) {
+      for (const e of race.events) {
+        if (e.type === 'useItem' && e.obj && !race.remote.has(e.id)) {
+          const o = e.obj;
+          e.obj.key = net.room.sendFx(e.item === 'oil'
+            ? { k: 'oil', r: net.raceNo, o: e.id, x: r1(o.x), y: r1(o.y) }
+            : { k: 'rocket', r: net.raceNo, o: e.id, x: r1(o.x), y: r1(o.y), a: Math.round(o.angle * 1000) / 1000, tg: o.target ?? -1 });
+        } else if (e.type === 'oilHit' && e.oil.key) net.room.removeFx(e.oil.key);
+      }
+      net.sendT -= dt;
+      if (net.sendT <= 0) {
+        net.sendT = SEND_EVERY;
+        const map = {};
+        for (const k of race.karts) if (!race.remote.has(k.id)) map[k.id] = packKart(k, race, net.raceNo);
+        net.room.sendKarts(map);
+      }
+    }
+
+    function addFx(key, d) {
+      if (!net || !race || state !== 'racing' || d?.r !== net.raceNo || !race.remote.has(d.o)) return;
+      if (d.k === 'oil') race.oils.push({ x: d.x, y: d.y, ttl: 20, owner: d.o, grace: 1, key });
+      else if (d.k === 'rocket') {
+        race.rockets.push({ x: d.x, y: d.y, angle: d.a, idx: nearest(race.track, d.x, d.y).i, owner: d.o, target: d.tg >= 0 ? d.tg : null, ttl: 5, key });
+        sfx('rocket');
+      }
+    }
+
+    function removeFx(key) {
+      if (race) race.oils = race.oils.filter((o) => o.key !== key);
+    }
+
+    function showOnlineResults() {
+      state = 'results';
+      engine.set(0);
+      const order = standings(race);
+      const lines = order.map((k, i) => `${MEDAL[i] ?? ordinal(i + 1)} ${k.isPlayer ? 'Tú' : k.name}${net.humans.has(k.id) ? '' : ' 🤖'}`);
+      const place = order.indexOf(race.karts[meId]) + 1;
+      const host = net.room.isHost;
+      net.closeOverlay = showOverlay(root, {
+        title: `${ordinal(place)} en ${race.track.name}`,
+        text: lines.join('\n') + (host ? '' : '\nEsperando a que el anfitrión empiece otra…'),
+        buttons: host
+          ? [
+            { label: 'Otra carrera', onClick: () => hostStart((net.track + 1) % TRACKS.length) },
+            { label: 'Sala de espera', onClick: showRoomLobby },
+            { label: 'Salir de la sala', onClick: leaveRoom },
+          ]
+          : [{ label: 'Salir de la sala', onClick: leaveRoom }],
+      });
+    }
+
+    function dropNet() {
+      net.lobby?.close();
+      net.closeOverlay?.();
+      net = null;
+      meId = 0;
+    }
+
+    function leaveRoom() {
+      if (!net) return;
+      const room = net.room;
+      dropNet();
+      room.leave();
+      state = 'intro';
+      engine.set(0);
+      showIntro();
+    }
+
+    const invite = normalizeCode(new URLSearchParams(location.search).get('sala'));
+    if (invite) openOnline(invite);
+    else showIntro();
 
     return () => {
+      net?.room.leave();
       stop();
       engine.stop();
       input.destroy();

@@ -1,4 +1,4 @@
-// Única pieza que habla con Firebase (login con Google y ranking en Firestore).
+// Única pieza que habla con Firebase (login con Google, ranking en Firestore y salas online).
 // El SDK se descarga del CDN solo cuando hace falta, para que la app arranque y funcione sin conexión.
 import { firebaseConfig } from '../firebase-config.js';
 import { GAME_IDS, shouldSubmit, scoresToUpload } from './ranking-logic.js';
@@ -170,4 +170,35 @@ export async function myRank(gameId) {
   const q = F.query(F.collection(db, 'scores', gameId, 'entries'), F.where('score', '>', score));
   const count = await F.getCountFromServer(q);
   return { rank: count.data().count + 1, score };
+}
+
+let rt = null; // { app, auth, A, D }
+let rtSession = null;
+
+/**
+ * Conexión para jugar online (Realtime Database). Usa una app de Firebase aparte con una cuenta anónima
+ * que solo vive en esta pestaña: no toca la sesión de Google ni el ranking, y cada pestaña es un jugador.
+ * Devuelve { db, D: módulo de la base de datos, uid }.
+ */
+export async function realtime() {
+  if (!isConfigured() || !firebaseConfig.databaseURL) throw fail('not-configured');
+  rtSession ??= (async () => {
+    try {
+      if (!rt) {
+        const [{ initializeApp, getApps }, A, D] = await Promise.all([
+          import(`${SDK}/firebase-app.js`),
+          import(`${SDK}/firebase-auth.js`),
+          import(`${SDK}/firebase-database.js`),
+        ]);
+        const app = getApps().find((a) => a.name === 'online') ?? initializeApp(firebaseConfig, 'online');
+        rt = { app, auth: A.initializeAuth(app, { persistence: A.inMemoryPersistence }), A, D };
+      }
+      const cred = await rt.A.signInAnonymously(rt.auth);
+      return { db: rt.D.getDatabase(rt.app, firebaseConfig.databaseURL), D: rt.D, uid: cred.user.uid };
+    } catch (e) {
+      rtSession = null; // se puede reintentar con red
+      throw fail('offline', e);
+    }
+  })();
+  return rtSession;
 }

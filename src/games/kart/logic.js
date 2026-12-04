@@ -104,23 +104,30 @@ export const pointAt = (track, i, lateral) => {
   return { x: p.x - d.y * lateral, y: p.y + d.x * lateral };
 };
 
-export function createRace({ trackIndex = 0, seed = 1, laps = LAPS } = {}) {
+/**
+ * Crea una carrera. playerId: el kart que maneja este dispositivo. names: nombre de cada kart (6).
+ * Con la misma semilla, todos los dispositivos de una partida online obtienen la misma pista, cajas y monedas.
+ */
+export function createRace({ trackIndex = 0, seed = 1, laps = LAPS, playerId = 0, names = KART_NAMES } = {}) {
   const track = buildTrack(TRACKS[trackIndex % TRACKS.length]);
   const rng = makeRng(seed);
   const hw = track.halfWidth;
   // Parrilla: 2 columnas detrás de la meta. El jugador sale en 5.º lugar.
   const slotOf = [4, 0, 1, 2, 3, 5];
-  const karts = KART_NAMES.map((name, id) => {
+  const karts = names.map((name, id) => {
     const slot = slotOf[id];
     const idx = track.n - 3 - Math.floor(slot / 2) * 4 - (slot % 2) * 2;
     const p = pointAt(track, idx, (slot % 2 ? -1 : 1) * hw * 0.4);
+    // Siempre se sacan los dos números al azar, sea quien sea el jugador: así el resto de la carrera
+    // (cajas, monedas) sale igual en todos los dispositivos.
+    const skill = 0.86 + rng() * 0.1, lane = (rng() - 0.5) * 0.9;
     return {
-      id, name, color: KART_COLORS[id], isPlayer: id === 0,
+      id, name, color: KART_COLORS[id], isPlayer: id === playerId,
       x: p.x, y: p.y, angle: track.ang[idx], speed: 0,
       idx, lateral: (slot % 2 ? -1 : 1) * hw * 0.4, lapsDone: -1, half: true, progress: -track.n + idx,
       finished: false, finishTime: 0, place: 0,
       offroad: false, steer: 0, item: null, itemRoll: 0, boost: 0, drift: 0, driftDir: 0, spin: 0, coins: 0, padCd: 0, crashCd: 0, inMud: false,
-      skill: id === 0 ? 1 : 0.86 + rng() * 0.1, lane: (rng() - 0.5) * 0.9, itemAt: null,
+      skill: id === playerId ? 1 : skill, lane, itemAt: null,
     };
   });
   const boxes = [];
@@ -147,6 +154,8 @@ export function createRace({ trackIndex = 0, seed = 1, laps = LAPS } = {}) {
   const hazards = track.hazardDefs.map(([f, l, kind]) => ({ ...pointAt(track, Math.floor(track.n * f), l * hw), kind, r: kind === 'mud' ? MUD_R : BLOCK_R }));
   return {
     track, laps, karts, boxes, coins, pads, hazards, oils: [], rockets: [], rng,
+    // Karts que mueve otro dispositivo (online): aquí no se simulan, solo se dibujan y se esquivan.
+    remote: new Set(),
     phase: 'countdown', countdown: 3, time: 0, finishedCount: 0, events: [],
   };
 }
@@ -172,20 +181,23 @@ function spinOut(race, k) {
 function useItem(race, k) {
   const item = k.item;
   k.item = null;
-  race.events.push({ type: 'useItem', id: k.id, item });
+  let obj = null; // la mancha o el cohete que aparece (online se envía a los demás)
   if (item === 'turbo') {
     k.boost = Math.max(k.boost, 1.5);
     k.speed = Math.max(k.speed, MAX_SPEED * 1.1);
   } else if (item === 'oil') {
-    race.oils.push({ x: k.x - Math.cos(k.angle) * 25, y: k.y - Math.sin(k.angle) * 25, ttl: 20, owner: k.id, grace: 1 });
+    obj = { x: k.x - Math.cos(k.angle) * 25, y: k.y - Math.sin(k.angle) * 25, ttl: 20, owner: k.id, grace: 1 };
+    race.oils.push(obj);
   } else if (item === 'rocket') {
     const order = standings(race);
     const target = order[order.indexOf(k) - 1];
-    race.rockets.push({
+    obj = {
       x: k.x + Math.cos(k.angle) * 20, y: k.y + Math.sin(k.angle) * 20, angle: k.angle,
       idx: k.idx, owner: k.id, target: target && !target.finished ? target.id : null, ttl: 5,
-    });
+    };
+    race.rockets.push(obj);
   }
+  race.events.push({ type: 'useItem', id: k.id, item, obj });
 }
 
 function drive(race, k, inp, dt) {
@@ -273,11 +285,14 @@ function collideKarts(race) {
       let d = Math.hypot(dx, dy);
       if (d >= KART_R * 2) continue;
       if (d < 1e-6) { dx = 1; dy = 0; d = 1e-6; }
+      const ra = race.remote.has(a.id), rb = race.remote.has(b.id);
+      if (ra && rb) continue;
       const nx = dx / d, ny = dy / d, push = (KART_R * 2 - d) / 2 + 0.01;
-      a.x -= nx * push; a.y -= ny * push;
-      b.x += nx * push; b.y += ny * push;
-      a.speed *= 0.97;
-      b.speed *= 0.97;
+      const pa = ra ? 0 : rb ? push * 2 : push, pb = rb ? 0 : ra ? push * 2 : push;
+      a.x -= nx * pa; a.y -= ny * pa;
+      b.x += nx * pb; b.y += ny * pb;
+      if (!ra) a.speed *= 0.97;
+      if (!rb) b.speed *= 0.97;
       race.events.push({ type: 'bump', a: a.id, b: b.id, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
     }
   }
@@ -286,6 +301,7 @@ function collideKarts(race) {
 function hazardsAndPads(race, dt) {
   const { n } = race.track;
   for (const k of race.karts) {
+    if (race.remote.has(k.id)) continue;
     k.padCd = Math.max(0, k.padCd - dt);
     k.crashCd = Math.max(0, k.crashCd - dt);
     for (const p of race.pads) {
@@ -337,12 +353,14 @@ export function stepRace(race, inputs, dt) {
     return;
   }
   race.time += dt;
-  for (const k of race.karts) drive(race, k, inputs[k.id] ?? {}, dt);
+  const local = race.karts.filter((k) => !race.remote.has(k.id));
+  for (const k of local) drive(race, k, inputs[k.id] ?? {}, dt);
   collideKarts(race);
 
   hazardsAndPads(race, dt);
 
-  const reach = (o, r) => race.karts.find((k) => (k.x - o.x) ** 2 + (k.y - o.y) ** 2 < (KART_R + r) ** 2);
+  // Cajas, monedas y manchas solo las «toca» quien simula el kart (la víctima decide).
+  const reach = (o, r) => local.find((k) => (k.x - o.x) ** 2 + (k.y - o.y) ** 2 < (KART_R + r) ** 2);
   for (const box of race.boxes) {
     if (!box.active) {
       box.timer -= dt;
@@ -378,9 +396,10 @@ export function stepRace(race, inputs, dt) {
     o.ttl -= dt;
     o.grace = Math.max(0, o.grace - dt);
     if (o.ttl <= 0) return false;
-    const k = race.karts.find((q) => (q.x - o.x) ** 2 + (q.y - o.y) ** 2 < (KART_R + 10) ** 2 && q.spin === 0 && !(q.id === o.owner && o.grace > 0));
+    const k = local.find((q) => (q.x - o.x) ** 2 + (q.y - o.y) ** 2 < (KART_R + 10) ** 2 && q.spin === 0 && !(q.id === o.owner && o.grace > 0));
     if (k) {
       spinOut(race, k);
+      race.events.push({ type: 'oilHit', id: k.id, oil: o });
       return false;
     }
     return true;
@@ -401,11 +420,12 @@ export function stepRace(race, inputs, dt) {
     r.y += Math.sin(r.angle) * ROCKET_SPEED * dt;
     const hit = race.karts.find((k) => k.id !== r.owner && (k.x - r.x) ** 2 + (k.y - r.y) ** 2 < (KART_R + 8) ** 2);
     if (hit) {
-      if (hit.spin === 0) spinOut(race, hit);
+      // A un kart remoto lo hace girar su propio dispositivo; aquí solo explota.
+      if (hit.spin === 0 && !race.remote.has(hit.id)) spinOut(race, hit);
       race.events.push({ type: 'boom', x: r.x, y: r.y });
       return false;
     }
     return true;
   });
-  for (const k of race.karts) updateProgress(race, k);
+  for (const k of local) updateProgress(race, k);
 }

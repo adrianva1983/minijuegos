@@ -8,4 +8,6 @@ export const firebaseConfig = {
   storageBucket: 'minijuegos-3b24c.firebasestorage.app',
   messagingSenderId: '648745230848',
   appId: '1:648745230848:web:f152d9016995a336806ee5',
+  // Realtime Database (Bélgica): salas de las carreras online. Reglas en database.rules.json.
+  databaseURL: 'https://minijuegos-3b24c-default-rtdb.europe-west1.firebasedatabase.app',
 };

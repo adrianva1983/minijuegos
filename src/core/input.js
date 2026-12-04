@@ -49,8 +49,8 @@ export function createInput(target) {
     pointer.down = active.size > 0;
   };
   const onKeyDown = (e) => {
-    // Let focused buttons (overlays) handle their own keys.
-    if (e.target instanceof Element && e.target.closest('button')) return;
+    // Let focused buttons and text fields (overlays) handle their own keys.
+    if (e.target instanceof Element && e.target.closest('button, input, textarea')) return;
     if (keys.has(e.code)) return; // ignore auto-repeat
     keys.add(e.code);
     if (PRESS_KEYS.has(e.code)) {
