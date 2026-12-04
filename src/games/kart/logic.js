@@ -21,7 +21,8 @@ const DRIFT_BIG = 1.4; // s para el turbo largo
 const SPACING = 10; // separación de la línea central muestreada
 const SPIN_TIME = 1.0;
 const ROCKET_SPEED = 520;
-export const ITEM_ROLL = 1; // s de «ruleta» antes de poder usar un objeto recién cogido
+export const ITEM_ROLL = 0.25; // s desde que coges un objeto hasta que se puede usar (evita gastarlo sin querer)
+export const ITEM_KINDS = ['turbo', 'rocket', 'oil'];
 export const PAD_BOOST = 0.9;
 export const BLOCK_R = 16; // radio de un obstáculo sólido
 export const MUD_R = 34; // radio de una zona de barro
@@ -123,8 +124,16 @@ export function createRace({ trackIndex = 0, seed = 1, laps = LAPS } = {}) {
     };
   });
   const boxes = [];
+  // Cada caja enseña el objeto que da. En cada fila están los tres, y el cuarto al azar; así eliges carril.
   for (const f of [0.22, 0.55, 0.8]) {
-    for (const l of [-0.55, -0.18, 0.18, 0.55]) boxes.push({ ...pointAt(track, Math.floor(track.n * f), l * hw), active: true, timer: 0 });
+    const row = [...ITEM_KINDS, ITEM_KINDS[Math.floor(rng() * ITEM_KINDS.length)]];
+    for (let i = row.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [row[i], row[j]] = [row[j], row[i]];
+    }
+    [-0.55, -0.18, 0.18, 0.55].forEach((l, i) => {
+      boxes.push({ ...pointAt(track, Math.floor(track.n * f), l * hw), item: row[i], active: true, timer: 0 });
+    });
   }
   const coins = [];
   for (const f of [0.1, 0.35, 0.45, 0.68, 0.9]) {
@@ -158,15 +167,6 @@ function spinOut(race, k) {
   k.driftDir = 0;
   k.boost = 0;
   race.events.push({ type: 'spin', id: k.id, x: k.x, y: k.y });
-}
-
-function chooseItem(race, k) {
-  const place = standings(race).indexOf(k) + 1;
-  const r = race.rng();
-  const back = (place - 1) / (race.karts.length - 1 || 1); // 0 = primero, 1 = último
-  if (r < 0.5 - back * 0.4) return 'oil';
-  if (r < 0.75 - back * 0.1) return 'turbo';
-  return 'rocket';
 }
 
 function useItem(race, k) {
@@ -354,7 +354,7 @@ export function stepRace(race, inputs, dt) {
       box.active = false;
       box.timer = 3;
       if (!k.item) {
-        k.item = chooseItem(race, k);
+        k.item = box.item;
         k.itemRoll = ITEM_ROLL;
         race.events.push({ type: 'item', id: k.id, item: k.item, x: box.x, y: box.y });
       }

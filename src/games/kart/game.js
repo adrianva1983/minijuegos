@@ -17,7 +17,6 @@ const ordinal = (n) => `${n}.º`;
 const MEDAL = ['🥇', '🥈', '🥉'];
 const PLACE_COLOR = ['#ffcf3f', '#dfe6f0', '#e09a5b'];
 const CONFETTI = ['#ffcf3f', '#ff5c7a', '#4cd964', '#5cb8ff', '#b18cff', '#ff9f43'];
-const ICONS = Object.values(ITEM_ICON);
 
 const KMH = 0.4; // unidades del mundo por segundo -> km/h que se muestran (300 -> 120 km/h)
 const GAUGE_MAX = 200;
@@ -172,7 +171,7 @@ export default {
     let race = null, renderer = null;
     let state = 'intro'; // intro | racing | results
     let t = 0, finishTimer = 0, steerKey = 0, useQueued = false, flash = 0, flashColor = '92,184,255';
-    let goTimer = 0, rollTick = 0, wasRolling = false, shownKmh = 0, wasOff = false;
+    let goTimer = 0, shownKmh = 0, wasOff = false;
     const cup = { points: KART_NAMES.map(() => 0), score: 0 };
     if (debug) window.__kartRace = () => race; // solo para pruebas
 
@@ -200,7 +199,6 @@ export default {
       ui.clear();
       finishTimer = 0;
       goTimer = 0;
-      wasRolling = false;
       shownKmh = 0;
       wasOff = false;
       state = 'racing';
@@ -235,7 +233,13 @@ export default {
       for (const e of race.events) {
         if (e.type === 'count') sfx('count');
         else if (e.type === 'go') { sfx('go'); goTimer = 1; }
-        else if (e.type === 'item' && e.id === 0) sfx('item');
+        else if (e.type === 'item' && e.id === 0) {
+          sfx('item');
+          paintItem();
+          toasts.show(`${ITEM_ICON[e.item]} ${ITEM_NAME[e.item]}`, '#f4f1ff', 1.4);
+          itemBtn.classList.add('pop');
+          setTimeout(() => itemBtn.classList.remove('pop'), 350);
+        }
         else if (e.type === 'item') burstAt(e.x, e.y, { count: 8, color: '#b18cff', speed: 40, life: 0.4 });
         else if (e.type === 'useItem' && e.item === 'rocket') sfx('rocket');
         else if (e.type === 'useItem' && e.id === 0 && e.item === 'turbo') sfx('miniTurbo');
@@ -265,28 +269,6 @@ export default {
         }
       }
       if (race.events.some((e) => e.type === 'useItem' && e.id === 0)) paintItem();
-      // Ruleta del objeto: cambia de icono hasta que se puede usar.
-      if (me.item && me.itemRoll > 0) {
-        wasRolling = true;
-        rollTick -= dtLast;
-        if (rollTick <= 0) {
-          rollTick = 0.08;
-          itemBtn.textContent = ICONS[Math.floor(Math.random() * ICONS.length)];
-          itemBtn.classList.remove('empty');
-          itemBtn.classList.add('rolling');
-          sfx('roll', 0.06);
-        }
-      } else if (wasRolling) {
-        wasRolling = false;
-        itemBtn.classList.remove('rolling');
-        paintItem();
-        if (me.item) {
-          sfx('powerup');
-          toasts.show(`${ITEM_ICON[me.item]} ${ITEM_NAME[me.item]}`, '#f4f1ff', 1.4);
-          itemBtn.classList.add('pop');
-          setTimeout(() => itemBtn.classList.remove('pop'), 350);
-        }
-      }
     }
 
     function showResults() {
@@ -358,7 +340,6 @@ export default {
           for (const side of [-1, 1]) {
             burstAt(bx + sx * side, by + sy * side, { count: 1, color: dust, speed: 45, life: 0.45, size: 1.5, gravity: 60, angle: -Math.PI / 2, spread: 2.4 });
           }
-          shake.add(dt * 14);
           sfx('rumble', 0.13);
           if (!wasOff) vibrate(40);
         }

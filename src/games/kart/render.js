@@ -205,6 +205,65 @@ function blit(g, sheet, f, x, y, h, flip = false) {
   } else g.drawImage(sheet, f[0], f[1], f[2], f[3], x - w / 2, y - h, w, h);
 }
 
+// Color de la burbuja según el objeto que lleva dentro.
+const BUBBLE_TINT = { turbo: '255,207,63', rocket: '255,92,122', oil: '177,140,255' };
+
+/** Rayo del turbo, centrado en (0, 0) y de alto 2·r. */
+function boltPath(g, r) {
+  g.beginPath();
+  g.moveTo(0.2 * r, -r);
+  g.lineTo(-0.5 * r, 0.12 * r);
+  g.lineTo(-0.02 * r, 0.12 * r);
+  g.lineTo(-0.22 * r, r);
+  g.lineTo(0.52 * r, -0.2 * r);
+  g.lineTo(0.04 * r, -0.2 * r);
+  g.closePath();
+}
+
+/** Caja de objeto: burbuja translúcida que deja ver el objeto que vas a coger. */
+function drawItemBubble(g, x, y, r, item, t, itemsOk) {
+  const tint = BUBBLE_TINT[item] ?? '255,255,255';
+  const pulse = 1 + Math.sin(t * 5) * 0.04;
+  g.save();
+  g.translate(x, y);
+  g.scale(pulse, pulse);
+  const grad = g.createRadialGradient(-r * 0.3, -r * 0.35, r * 0.1, 0, 0, r);
+  grad.addColorStop(0, 'rgba(255,255,255,0.55)');
+  grad.addColorStop(0.55, `rgba(${tint},0.28)`);
+  grad.addColorStop(1, `rgba(${tint},0.6)`);
+  g.fillStyle = grad;
+  g.beginPath();
+  g.arc(0, 0, r, 0, Math.PI * 2);
+  g.fill();
+  // Objeto dentro, girando un poco
+  g.save();
+  g.rotate(Math.sin(t * 2) * 0.25);
+  if (item === 'turbo' || !itemsOk) {
+    boltPath(g, r * 0.62);
+    g.fillStyle = item === 'turbo' ? '#ffe14a' : item === 'rocket' ? '#ff5c7a' : '#2a2140';
+    g.fill();
+    g.lineWidth = Math.max(0.6, r * 0.1);
+    g.strokeStyle = '#3a2400';
+    g.stroke();
+  } else {
+    const fr = ITEM_F[item];
+    const h = item === 'rocket' ? r * 0.85 : r * 1.25;
+    blit(g, ITEMS, fr, 0, h / 2, h);
+  }
+  g.restore();
+  // Borde y brillo de la burbuja
+  g.lineWidth = Math.max(0.6, r * 0.09);
+  g.strokeStyle = `rgba(${tint},0.95)`;
+  g.beginPath();
+  g.arc(0, 0, r, 0, Math.PI * 2);
+  g.stroke();
+  g.fillStyle = 'rgba(255,255,255,0.75)';
+  g.beginPath();
+  g.ellipse(-r * 0.38, -r * 0.45, r * 0.24, r * 0.13, -0.6, 0, Math.PI * 2);
+  g.fill();
+  g.restore();
+}
+
 function buildScenery(track, seed) {
   const rng = makeRng(seed);
   const items = [];
@@ -394,22 +453,20 @@ function drawKartSprite(g, x, y, s, k, rel, t) {
   g.ellipse(x + vs * w * 0.05, y, w * 0.55, w * 0.13, 0, 0, Math.PI * 2);
   g.fill();
 
-  // Traqueteo: vibra con la velocidad y mucho más fuera de la pista
-  let bounce = moving ? Math.sin(t * 38 + k.id) * 0.3 * s * Math.min(1, k.speed / 300) : 0;
-  let jx = 0;
-  if (k.offroad && moving) {
-    bounce += (Math.random() - 0.5) * 2.2 * s;
-    jx = (Math.random() - 0.5) * 1.5 * s;
-  }
+  // El kart va pegado al suelo (sin botes). Al derrapar se cruza: la parte de delante se va hacia
+  // dentro de la curva y la de atrás hacia fuera, como en los juegos de karts.
+  const drifting = k.drift > 0 && k.driftDir ? k.driftDir : 0;
+  k.visDrift = (k.visDrift ?? 0) + (drifting - (k.visDrift ?? 0)) * 0.15;
+  const vd = k.visDrift;
   const flip = back < 0 ? -1 : 1;
   const frame = FRAME_OF_KART[k.id % FRAME_OF_KART.length];
   const body = prepareBody();
   g.save();
-  g.translate(x + jx + vs * w * 0.06, y + h * 0.04 + bounce);
-  // Balanceo hacia fuera de la curva y perspectiva según el ángulo respecto a la cámara
-  g.rotate(-vs * 0.07 + (k.drift > 0 ? -k.driftDir * 0.05 : 0));
-  g.transform(flip, 0, side * 0.22 + vs * 0.08, 1, 0, 0);
-  g.scale(0.82 + 0.18 * Math.abs(back), 1);
+  g.translate(x + vs * w * 0.05 - vd * w * 0.1, y + h * 0.04);
+  // Inclinación hacia fuera de la curva; el sesgo lleva el morro (arriba) hacia donde gira.
+  g.rotate(-vs * 0.06 - vd * 0.04);
+  g.transform(flip, 0, -(side * 0.22 + vs * 0.1 + vd * 0.12), 1, 0, 0);
+  g.scale(0.82 + 0.18 * Math.abs(back) - Math.abs(vd) * 0.06, 1);
   if (body) {
     g.drawImage(body, frame * FRAME_W, 0, FRAME_W, FRAME_H, -w / 2, -h, w, h);
     // Ruedas traseras girando: rayas que bajan por los neumáticos
@@ -425,7 +482,7 @@ function drawKartSprite(g, x, y, s, k, rel, t) {
     }
     const kx = FRAME_W / w, ky = FRAME_H / h;
     const yaw = clamp(vs * 1.15 + side * 0.9 * flip, -1.35, 1.35);
-    drawHelmet(g, -w / 2 + HELMET.x / kx, -h + HELMET.y / ky + (moving ? Math.sin(t * 19 + k.id) * 0.15 * s : 0), HELMET.r / kx, HELMET_RGB[frame] ?? [255, 207, 63], yaw * flip, vs * 0.22);
+    drawHelmet(g, -w / 2 + HELMET.x / kx, -h + HELMET.y / ky, HELMET.r / kx, HELMET_RGB[frame] ?? [255, 207, 63], yaw * flip, vs * 0.22);
   } else g.drawImage(SHEET, frame * FRAME_W, 0, FRAME_W, FRAME_H, -w / 2, -h, w, h);
   g.restore();
 
@@ -504,7 +561,7 @@ export function createRenderer(track, seed = 1) {
   const g0 = u32(track.theme.grass[0]), g1 = u32(track.theme.grass[1]);
   const low = document.createElement('canvas');
   const lg = low.getContext('2d');
-  let W = 0, H = 0, hy = 0, F = 0, baseF = 0, camH = 0, img = null, out = null;
+  let W = 0, H = 0, hy = 0, F = 0, baseF = 0, camH = 0, camHF = 0, img = null, out = null;
   const cam = { x: 0, y: 0, angle: 0, ready: false, kick: 0 };
 
   function resize(screenW, screenH) {
@@ -517,6 +574,7 @@ export function createRenderer(track, seed = 1) {
     hy = Math.round(H * (portrait ? 0.42 : 0.38));
     F = baseF = Math.min(W * 0.9, H * 1.1);
     camH = ((H * 0.86 - hy) * CAM_DIST) / F;
+    camHF = camH * F;
     img = lg.createImageData(W, H);
     out = new Uint32Array(img.data.buffer);
   }
@@ -685,24 +743,9 @@ export function createRenderer(track, seed = 1) {
           g.fillRect(x - 16 * s, y - 30 * s, 32 * s, 30 * s);
         }
       } else if (kind === 'box') {
-        const r = 9 * s, bob = Math.sin(t * 3 + o.x) * 2.5 * s;
-        shadow(g, x, y, 22 * s);
-        if (itemsOk) {
-          g.save();
-          g.translate(x, y - 14 * s + bob);
-          g.rotate(Math.sin(t * 2 + o.x) * 0.15);
-          blit(g, ITEMS, ITEM_F.box, 0, 12 * s, 24 * s);
-          g.restore();
-        } else {
-          g.fillStyle = `hsl(${(t * 120 + o.x) % 360} 90% 60%)`;
-          g.beginPath();
-          g.moveTo(x, y - r * 3.2 + bob);
-          g.lineTo(x + r, y - r * 2 + bob);
-          g.lineTo(x, y - r * 0.8 + bob);
-          g.lineTo(x - r, y - r * 2 + bob);
-          g.closePath();
-          g.fill();
-        }
+        const r = 10 * s, bob = Math.sin(t * 3 + o.x) * 2 * s;
+        shadow(g, x, y, 20 * s);
+        drawItemBubble(g, x, y - 15 * s + bob, r, o.item, t + o.x, itemsOk);
       } else if (kind === 'coin') {
         const h = 15 * s, wobble = Math.max(0.15, Math.abs(Math.cos(t * 4 + o.x * 0.1)));
         if (itemsOk) {
@@ -756,7 +799,9 @@ export function createRenderer(track, seed = 1) {
     /** Suelo y cielo en baja resolución (estilo retro); karts y objetos a resolución completa. */
     draw(ctx, screenW, screenH, race, t, particles) {
       if (!img || low.width !== W) resize(screenW, screenH);
+      // El turbo abre el ángulo solo a lo ancho: el kart no se mueve en la pantalla.
       F = baseF * (1 - 0.1 * cam.kick);
+      camH = camHF / F;
       drawFloor();
       drawSky(t);
       ctx.imageSmoothingEnabled = false;

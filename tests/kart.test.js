@@ -164,12 +164,14 @@ test('item box gives an item once, then respawns', () => {
   race.karts.length = 1;
   const k = race.karts[0];
   const box = race.boxes[0];
+  const shown = box.item;
+  assert.ok(['turbo', 'oil', 'rocket'].includes(shown), 'cada caja enseña qué objeto da');
   k.x = box.x; k.y = box.y; k.speed = 0;
   stepRace(race, { 0: NONE }, 1 / 60);
-  assert.ok(['turbo', 'oil', 'rocket'].includes(k.item));
+  assert.equal(k.item, shown, 'das justo el objeto que se veía');
   assert.equal(box.active, false);
   assert.ok(race.events.some((e) => e.type === 'item'));
-  assert.equal(k.itemRoll, 1);
+  assert.equal(k.itemRoll, ITEM_ROLL);
   const item = k.item;
   stepRace(race, { 0: { ...NONE, useItem: true } }, 1 / 60);
   assert.equal(k.item, item, 'la ruleta todavía gira: no se puede usar');
@@ -236,6 +238,16 @@ test('crashing into an obstacle stops the kart outside it; mud slows it', () => 
   }
   assert.ok(k.inMud);
   assert.ok(k.speed < MAX_SPEED * 0.85 && k.speed >= MUD_SPEED - 1, String(k.speed));
+});
+
+test('each row of boxes offers the three different items', () => {
+  for (let seed = 1; seed < 6; seed++) {
+    const race = createRace({ trackIndex: 0, seed });
+    for (let r = 0; r < race.boxes.length; r += 4) {
+      const row = new Set(race.boxes.slice(r, r + 4).map((b) => b.item));
+      assert.ok(row.has('turbo') && row.has('oil') && row.has('rocket'), [...row].join());
+    }
+  }
 });
 
 test('turbo raises top speed for a while', () => {
