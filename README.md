@@ -11,6 +11,16 @@ Colección de minijuegos originales para ordenador y móvil, como app web instal
 
 Cada juego guarda tu mejor puntuación en el dispositivo. Los juegos tienen sonido (generado, sin ficheros de audio) y vibración en el móvil; el botón 🔊 los silencia.
 
+## Ranking con amigos
+
+Con **Entrar** (arriba en el menú) se inicia sesión con Google y se elige el nombre que verán los demás. Cada juego tiene un botón **🏆 Ranking** con los 10 mejores y tu puesto. Al superar tu récord se sube solo. Se puede jugar sin entrar y sin conexión; el ranking es un extra.
+
+Usa el proyecto de Firebase **minijuegos-3b24c** (plan gratuito Spark):
+- Configuración web en  (no son secretos; pon  para desactivar el ranking).
+- *Authentication*: proveedor Google activado y  en dominios autorizados.
+- *Firestore* (Madrid, europe-southwest1):  con el nombre y  con la puntuación. No se guarda ni el correo ni la foto.
+- Reglas en : si las cambias, pégalas en *Firestore → Reglas* y pulsa *Publicar*.
+
 ## Arrancar en tu ordenador
 
 Necesitas [Node.js](https://nodejs.org) 20 o superior. No hay que instalar dependencias.

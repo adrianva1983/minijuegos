@@ -10,6 +10,9 @@ const painters = new Set();
 const NOT_CONFIGURED = 'El ranking aún no está configurado.';
 const OFFLINE = 'Sin conexión. Inténtalo más tarde.';
 
+/** Deja rastro en la consola de los fallos al guardar (sin molestar al jugador). */
+const warn = (what) => (e) => console.warn(`[ranking] ${what}:`, e?.code ?? '', e);
+
 /** Arranca la sesión (carga Firebase). Resuelve cuando se sabe si hay usuario. */
 function start() {
   ready ??= new Promise((resolve) => {
@@ -18,7 +21,7 @@ function start() {
         user = u;
         repaint();
         if (u && !u.name) askName(u.googleName, true);
-        if (u?.name) online.syncLocalBests(allBests()).catch(() => {});
+        if (u?.name) online.syncLocalBests(allBests()).catch(warn('sync'));
         resolve();
       })
       .catch(() => {
@@ -38,7 +41,7 @@ function repaint() {
 
 // Cada partida terminada pasa por saveBest; si hay sesión, se sube si mejora.
 onScore((gameId, score) => {
-  if (user?.name) online.submitScore(gameId, score).catch(() => {});
+  if (user?.name) online.submitScore(gameId, score).catch(warn('submit'));
 });
 
 /** Al abrir la app: si ya hubo sesión en este dispositivo, se recupera sola. */
@@ -112,9 +115,10 @@ function askName(googleName, first) {
       user = online.currentUser();
       repaint();
       close();
-      online.syncLocalBests(allBests()).catch(() => {});
-    } catch {
-      error.textContent = OFFLINE;
+      online.syncLocalBests(allBests()).catch(warn('sync'));
+    } catch (e) {
+      warn('saveName')(e);
+      error.textContent = e?.code === 'permission-denied' ? 'No se ha podido guardar ese nombre. Prueba con otro.' : OFFLINE;
     }
   };
   const close = modal({
@@ -201,7 +205,8 @@ export async function openRanking(game) {
     else if (!user) p.textContent = 'Entra con Google para aparecer en el ranking.';
     else if (!mine) p.textContent = 'Juega una partida para aparecer aquí.';
     if (p.textContent) body.appendChild(p);
-  } catch {
+  } catch (e) {
+    warn('ranking')(e);
     status(OFFLINE);
   }
 }

@@ -33,7 +33,7 @@ Que los amigos y la familia del dueño de la app compitan entre ellos: cada uno 
 
 ## Restricciones
 
-- Sin paso de compilación: el SDK de Firebase se carga como módulo desde el CDN oficial (`gstatic.com`), **solo cuando hace falta** (al pulsar Entrar, abrir un ranking o haber sesión previa), para que la app arranque y funcione igual sin conexión. El service worker ya ignora las peticiones a otros dominios.
+- Sin paso de compilación: el SDK de Firebase se carga como módulo desde el CDN oficial (`gstatic.com`), **sin bloquear el arranque**: con sesión previa se carga al abrir; sin sesión, se precarga en segundo plano 1,5 s después de abrir el menú (cambio durante la implementación: en iPhone, Safari solo deja abrir la ventana de Google si se abre en el mismo toque, sin esperar descargas). Sin red, la precarga falla en silencio y la app funciona igual. El service worker ya ignora las peticiones a otros dominios.
 - Login con **ventana emergente** (`signInWithPopup`): la documentación de Firebase recomienda esta opción cuando la app no está alojada en Firebase Hosting (como aquí, en GitHub Pages), porque el inicio por redirección falla en navegadores con almacenamiento particionado.
 - La configuración web de Firebase (apiKey, projectId…) va en `src/firebase-config.js`. Son identificadores públicos, no secretos; la seguridad la dan las reglas.
 
