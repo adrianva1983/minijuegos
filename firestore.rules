@@ -1,0 +1,47 @@
+rules_version = '2';
+
+// Reglas de Firestore de MiniJuegos. Se pegan en Firebase console → Firestore → Reglas.
+// Cualquiera puede ver el ranking; cada jugador solo escribe lo suyo y su récord nunca baja.
+// Los topes por juego coinciden con MAX_SCORE de src/core/ranking-logic.js.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function validName(n) {
+      // El cliente limita a 20 caracteres; aquí hay margen por los emojis.
+      return n is string && n.size() >= 1 && n.size() <= 40;
+    }
+
+    function maxScore(gameId) {
+      return {'snake': 100000, 'bricks': 1000000, 'runner': 1000000, 'memory': 1000000}.get(gameId, 0);
+    }
+
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    match /players/{uid} {
+      allow read: if true;
+      allow create, update: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['name', 'updatedAt'])
+        && validName(request.resource.data.name)
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    match /scores/{gameId}/entries/{uid} {
+      function validEntry() {
+        let d = request.resource.data;
+        return isOwner(uid)
+          && gameId in ['snake', 'bricks', 'runner', 'memory']
+          && d.keys().hasOnly(['name', 'score', 'updatedAt'])
+          && d.keys().hasAll(['name', 'score', 'updatedAt'])
+          && validName(d.name)
+          && d.score is int && d.score >= 0 && d.score <= maxScore(gameId)
+          && d.updatedAt == request.time;
+      }
+
+      allow read: if true;
+      allow create: if validEntry();
+      allow update: if validEntry() && request.resource.data.score >= resource.data.score;
+    }
+  }
+}
