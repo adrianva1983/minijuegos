@@ -1,27 +1,37 @@
 // Pilotos rivales: siguen la línea central con su propio carril, frenan antes de las curvas,
-// esquivan manchas de aceite y usan sus objetos al rato de cogerlos.
+// esquivan aceite, obstáculos y barro, y usan sus objetos al rato de cogerlos.
 import { clamp, angleDiff } from '../../core/math.js';
-import { MAX_SPEED } from './logic.js';
+import { MAX_SPEED, KART_R } from './logic.js';
 
 export function botInput(race, k) {
   const t = race.track;
   const N = t.n;
   const hw = t.halfWidth;
 
-  // Carril propio que ondula un poco, y apartarse de manchas de aceite cercanas por delante.
+  // Carril propio que ondula un poco, y apartarse de lo que haya por delante (aceite, obstáculos, barro).
   let lane = k.lane * hw * 0.55 + Math.sin(race.time * 0.4 + k.id * 1.7) * hw * 0.15;
-  for (const o of race.oils) {
+  // Del obstáculo más cercano que esté en su trayectoria, pasa por el lado que menos le obliga a moverse
+  // y mira más cerca para llegar a tiempo a ese carril.
+  let closest = Infinity, lookCap = Infinity;
+  const p0 = t.pts[k.idx], d0 = t.dirs[k.idx];
+  const avoid = (o, r) => {
     const dx = o.x - k.x, dy = o.y - k.y;
     const ahead = dx * Math.cos(k.angle) + dy * Math.sin(k.angle);
-    if (ahead > 0 && ahead < 220 && dx * dx + dy * dy < 240 * 240) {
-      const p = t.pts[k.idx], d = t.dirs[k.idx];
-      const oilLat = d.x * (o.y - p.y) - d.y * (o.x - p.x);
-      lane = oilLat > 0 ? oilLat - hw * 0.7 : oilLat + hw * 0.7;
-    }
-  }
-  lane = clamp(lane, -hw * 0.75, hw * 0.75);
+    if (ahead < -5 || ahead > 260 || ahead >= closest || dx * dx + dy * dy > 280 * 280) return;
+    const lat = d0.x * (o.y - p0.y) - d0.y * (o.x - p0.x);
+    const clear = r + KART_R + 12;
+    if (Math.abs(lat - lane) >= clear && Math.abs(lat - k.lateral) >= clear) return;
+    closest = ahead;
+    let side = k.lateral >= lat ? 1 : -1;
+    if (Math.abs(lat + side * clear) > hw * 0.9) side = -side;
+    lane = lat + side * clear;
+    lookCap = Math.max(3, Math.floor(ahead / t.spacing));
+  };
+  for (const o of race.oils) avoid(o, 10);
+  for (const h of race.hazards ?? []) avoid(h, h.r);
+  lane = clamp(lane, -hw * 0.9, hw * 0.9);
 
-  const look = 7 + Math.floor(k.speed * 0.05);
+  const look = Math.min(7 + Math.floor(k.speed * 0.05), lookCap);
   const i = (k.idx + look) % N;
   const p = t.pts[i], d = t.dirs[i];
   const tx = p.x - d.y * lane, ty = p.y + d.x * lane;

@@ -2,7 +2,7 @@
 // a baja resolución y escalado con píxeles nítidos. Karts, cajas, monedas y decorado son sprites
 // dibujados de lejos a cerca.
 import { makeRng, angleDiff, clamp } from '../../core/math.js';
-import { nearest } from './logic.js';
+import { nearest, pointAt, MUD_R } from './logic.js';
 
 const TEX_SCALE = 0.5; // píxeles de textura por unidad del mundo
 const CHECK = 64; // tamaño de las baldosas de la hierba (dan sensación de velocidad)
@@ -15,27 +15,57 @@ const u32 = (hex) => {
 };
 
 function buildTexture(track) {
-  const { bounds: b, pts, halfWidth: hw, theme } = track;
+  const { bounds: b, pts, dirs, halfWidth: hw, theme, n } = track;
   const tw = Math.ceil((b.maxX - b.minX) * TEX_SCALE);
   const th = Math.ceil((b.maxY - b.minY) * TEX_SCALE);
   const c = document.createElement('canvas');
   c.width = tw;
   c.height = th;
   const g = c.getContext('2d');
+  const rng = makeRng(99);
   g.setTransform(TEX_SCALE, 0, 0, TEX_SCALE, -b.minX * TEX_SCALE, -b.minY * TEX_SCALE);
-  // Hierba a cuadros
+  // Suelo a cuadros (da sensación de velocidad) con detalle según el tema
   for (let y = Math.floor(b.minY / CHECK) * CHECK; y < b.maxY; y += CHECK) {
     for (let x = Math.floor(b.minX / CHECK) * CHECK; x < b.maxX; x += CHECK) {
       g.fillStyle = theme.grass[((x / CHECK + y / CHECK) & 1) ? 0 : 1];
       g.fillRect(x, y, CHECK, CHECK);
     }
   }
+  const area = (b.maxX - b.minX) * (b.maxY - b.minY);
+  if (theme.kind === 'meadow') {
+    for (let i = 0; i < area / 900; i++) {
+      const x = b.minX + rng() * (b.maxX - b.minX), y = b.minY + rng() * (b.maxY - b.minY);
+      const r = rng();
+      g.fillStyle = r < 0.7 ? 'rgba(20,80,20,0.25)' : r < 0.85 ? '#fff6a8' : r < 0.95 ? '#ffffff' : '#ff8fb1';
+      g.fillRect(x, y, r < 0.7 ? 6 : 5, r < 0.7 ? 6 : 5);
+    }
+  } else if (theme.kind === 'desert') {
+    g.strokeStyle = 'rgba(160,110,40,0.28)';
+    g.lineWidth = 4;
+    for (let y = b.minY; y < b.maxY; y += 46) {
+      g.beginPath();
+      for (let x = b.minX; x <= b.maxX; x += 30) g.lineTo(x, y + Math.sin(x * 0.012 + y) * 12);
+      g.stroke();
+    }
+    for (let i = 0; i < area / 2500; i++) {
+      g.fillStyle = rng() < 0.5 ? 'rgba(120,80,30,0.35)' : 'rgba(255,240,200,0.4)';
+      g.fillRect(b.minX + rng() * (b.maxX - b.minX), b.minY + rng() * (b.maxY - b.minY), 5, 5);
+    }
+  } else {
+    g.strokeStyle = 'rgba(56,249,215,0.22)';
+    g.lineWidth = 3;
+    for (let x = Math.floor(b.minX / 128) * 128; x < b.maxX; x += 128) { g.beginPath(); g.moveTo(x, b.minY); g.lineTo(x, b.maxY); g.stroke(); }
+    for (let y = Math.floor(b.minY / 128) * 128; y < b.maxY; y += 128) { g.beginPath(); g.moveTo(b.minX, y); g.lineTo(b.maxX, y); g.stroke(); }
+  }
   const path = new Path2D();
   pts.forEach((p, i) => (i ? path.lineTo(p.x, p.y) : path.moveTo(p.x, p.y)));
   path.closePath();
   g.lineJoin = 'round';
-  // Bordillos a franjas, arcén y asfalto
-  g.lineWidth = hw * 2 + 22;
+  // Sombra del borde, bordillos a franjas, arcén, línea blanca y asfalto
+  g.lineWidth = hw * 2 + 48;
+  g.strokeStyle = 'rgba(0,0,0,0.18)';
+  g.stroke(path);
+  g.lineWidth = hw * 2 + 24;
   g.strokeStyle = theme.kerb[1];
   g.stroke(path);
   g.setLineDash([24, 24]);
@@ -45,45 +75,165 @@ function buildTexture(track) {
   g.lineWidth = hw * 2;
   g.strokeStyle = theme.roadEdge;
   g.stroke(path);
-  g.lineWidth = hw * 2 - 14;
+  g.lineWidth = hw * 2 - 10;
+  g.strokeStyle = theme.kind === 'neon' ? '#38f9d7' : 'rgba(255,255,255,0.85)';
+  g.stroke(path);
+  g.lineWidth = hw * 2 - 18;
   g.strokeStyle = theme.road;
   g.stroke(path);
+  // Grano del asfalto y marcas de neumáticos en la trazada
+  for (let i = 0; i < n; i++) {
+    const p = pts[i], d = dirs[i];
+    for (let k = 0; k < 7; k++) {
+      const lat = (rng() * 2 - 1) * (hw - 12), along = (rng() - 0.5) * 10;
+      g.fillStyle = rng() < 0.5 ? 'rgba(0,0,0,0.13)' : 'rgba(255,255,255,0.07)';
+      g.fillRect(p.x + d.x * along - d.y * lat, p.y + d.y * along + d.x * lat, 4, 4);
+    }
+  }
+  g.lineWidth = 10;
+  g.strokeStyle = 'rgba(0,0,0,0.08)';
+  for (const off of [-hw * 0.3, hw * 0.3]) {
+    g.beginPath();
+    pts.forEach((p, i) => g.lineTo(p.x - dirs[i].y * off, p.y + dirs[i].x * off));
+    g.closePath();
+    g.stroke();
+  }
   // Línea central discontinua
   g.lineWidth = 4;
   g.setLineDash([30, 40]);
   g.strokeStyle = 'rgba(255,255,255,0.35)';
   g.stroke(path);
   g.setLineDash([]);
-  // Meta a cuadros
-  const p0 = pts[0], d0 = track.dirs[0];
+  const onTrack = (i, lat, fn) => {
+    const p = pointAt(track, i, lat), d = dirs[((i % n) + n) % n];
+    g.save();
+    g.translate(p.x, p.y);
+    g.rotate(Math.atan2(d.y, d.x));
+    fn();
+    g.restore();
+  };
+  // Meta a cuadros y casillas de salida
   const cell = (hw * 2) / 8;
-  g.save();
-  g.translate(p0.x, p0.y);
-  g.rotate(Math.atan2(d0.y, d0.x));
-  for (let r = 0; r < 2; r++) {
-    for (let k = 0; k < 8; k++) {
-      g.fillStyle = (r + k) & 1 ? '#111' : '#fff';
-      g.fillRect(r * cell - cell, -hw + k * cell, cell, cell);
+  onTrack(0, 0, () => {
+    for (let r = 0; r < 2; r++) {
+      for (let k = 0; k < 8; k++) {
+        g.fillStyle = (r + k) & 1 ? '#111' : '#fff';
+        g.fillRect(r * cell - cell, -hw + k * cell, cell, cell);
+      }
     }
+  });
+  g.strokeStyle = 'rgba(255,255,255,0.8)';
+  g.lineWidth = 3;
+  for (let slot = 0; slot < 6; slot++) {
+    const idx = n - 3 - Math.floor(slot / 2) * 4 - (slot % 2) * 2;
+    onTrack(idx, (slot % 2 ? -1 : 1) * hw * 0.4, () => {
+      g.beginPath();
+      g.moveTo(-14, -13); g.lineTo(14, -13); g.lineTo(14, 13); g.lineTo(-14, 13);
+      g.stroke();
+    });
   }
-  g.restore();
+  // Placas de turbo: flechas brillantes en el sentido de la marcha
+  for (const [f, l] of track.padDefs) {
+    onTrack(Math.floor(n * f), l * hw, () => {
+      g.fillStyle = '#1b1640';
+      g.fillRect(-26, -22, 52, 44);
+      g.strokeStyle = '#38f9d7';
+      g.lineWidth = 3;
+      g.strokeRect(-26, -22, 52, 44);
+      for (let k = 0; k < 3; k++) {
+        g.fillStyle = k === 1 ? '#ffcf3f' : '#ff9f43';
+        const x = -18 + k * 13;
+        g.beginPath();
+        g.moveTo(x, -16); g.lineTo(x + 8, -16); g.lineTo(x + 18, 0); g.lineTo(x + 8, 16); g.lineTo(x, 16); g.lineTo(x + 10, 0);
+        g.closePath();
+        g.fill();
+      }
+    });
+  }
+  // Barro (prado), arena movediza (desierto) o charco (neón)
+  const mudCol = { meadow: ['#6b4a2b', '#8a6440', '#4e3520'], desert: ['#c48a3f', '#dba55a', '#9c6a2c'], neon: ['#173a73', '#2a62b8', '#38f9d7'] }[theme.kind];
+  for (const [f, l, kind] of track.hazardDefs) {
+    if (kind !== 'mud') continue;
+    onTrack(Math.floor(n * f), l * hw, () => {
+      g.fillStyle = mudCol[0];
+      g.beginPath();
+      for (let a = 0; a < Math.PI * 2; a += 0.4) {
+        const r = MUD_R * (0.85 + 0.25 * Math.sin(a * 3 + f * 20));
+        g.lineTo(Math.cos(a) * r * 1.2, Math.sin(a) * r);
+      }
+      g.closePath();
+      g.fill();
+      g.strokeStyle = mudCol[1];
+      g.lineWidth = 4;
+      for (const r of [0.35, 0.65]) {
+        g.beginPath();
+        g.ellipse(0, 0, MUD_R * r * 1.1, MUD_R * r * 0.8, 0.3, 0.3, Math.PI * 1.6);
+        g.stroke();
+      }
+      g.fillStyle = mudCol[2];
+      for (let k = 0; k < 6; k++) g.fillRect(Math.cos(k * 2.1) * MUD_R * 0.6, Math.sin(k * 2.1) * MUD_R * 0.5, 6, 5);
+    });
+  }
   const data = g.getImageData(0, 0, tw, th);
   return { tw, th, buf: new Uint32Array(data.data.buffer) };
+}
+
+// Hojas de sprites generadas con Gemini (fondo quitado y recortadas): [x, y, ancho, alto] de cada dibujo.
+const loadSheet = (file) => (typeof Image === 'undefined' ? null : Object.assign(new Image(), { src: new URL(file, import.meta.url).href }));
+const ready = (img) => !!img && img.complete && img.naturalWidth > 0;
+const DECOR = loadSheet('./decor.webp');
+const DECOR_F = [[0, 0, 171, 200], [173, 0, 153, 200], [328, 70, 200, 130], [530, 34, 200, 166], [732, 0, 137, 200], [871, 0, 169, 200], [1042, 51, 200, 149], [1244, 41, 200, 159], [1446, 0, 79, 200], [1527, 0, 138, 200], [1667, 0, 162, 200], [1831, 59, 200, 141]];
+const ITEMS = loadSheet('./items.webp');
+const ITEM_F = { tires: [0, 0, 118, 160], barrel: [120, 0, 100, 160], cone: [222, 0, 139, 160], concrete: [363, 56, 160, 104], box: [525, 0, 142, 160], rocket: [669, 70, 160, 90], coin: [831, 3, 160, 157], oil: [993, 21, 160, 139] };
+const BLOCK_OF = { meadow: 'tires', desert: 'barrel', neon: 'concrete' };
+/** Decorado de cada tema: fotograma, altura en el mundo y peso al sortear. */
+const DECOR_SET = {
+  meadow: [[0, 120, 5], [1, 145, 4], [2, 42, 3], [3, 48, 2]],
+  desert: [[4, 100, 4], [5, 145, 3], [6, 62, 2], [7, 40, 3]],
+  neon: [[8, 300, 5], [10, 140, 3], [11, 95, 2]],
+};
+
+/** Dibuja el fotograma f de una hoja con la base en (x, y) y altura h (px de pantalla). */
+function blit(g, sheet, f, x, y, h, flip = false) {
+  const w = (h * f[2]) / f[3];
+  if (flip) {
+    g.save();
+    g.translate(x, 0);
+    g.scale(-1, 1);
+    g.drawImage(sheet, f[0], f[1], f[2], f[3], -w / 2, y - h, w, h);
+    g.restore();
+  } else g.drawImage(sheet, f[0], f[1], f[2], f[3], x - w / 2, y - h, w, h);
 }
 
 function buildScenery(track, seed) {
   const rng = makeRng(seed);
   const items = [];
   const hw = track.halfWidth;
-  for (let i = 0; i < track.n; i += 9) {
+  const set = DECOR_SET[track.theme.kind] ?? DECOR_SET.meadow;
+  const total = set.reduce((a, s) => a + s[2], 0);
+  const pick = () => {
+    let r = rng() * total;
+    for (const s of set) if ((r -= s[2]) < 0) return s;
+    return set[0];
+  };
+  const place = (i, lat, extra) => {
+    const p = track.pts[i % track.n], d = track.dirs[i % track.n];
+    const x = p.x - d.y * lat, y = p.y + d.x * lat;
+    if (nearest(track, x, y).dist < hw + 30) return; // no sobre otra parte de la pista
+    items.push({ kind: 'scenery', x, y, v: rng(), ...extra });
+  };
+  for (let i = 0; i < track.n; i += 8) {
     for (const side of [-1, 1]) {
-      if (rng() < 0.45) continue;
-      const lat = side * (hw + 45 + rng() * 170);
-      const p = track.pts[i], d = track.dirs[i];
-      const x = p.x - d.y * lat, y = p.y + d.x * lat;
-      if (nearest(track, x, y).dist < hw + 35) continue; // no sobre otra parte de la pista
-      items.push({ kind: 'scenery', x, y, size: 0.8 + rng() * 0.6, v: rng() });
+      if (rng() < 0.4) continue;
+      const [frame, h] = pick();
+      const far = h > 200 ? 150 : 45;
+      place(i, side * (hw + far + rng() * 170), { frame, h: h * (0.8 + rng() * 0.4), size: 0.8 + rng() * 0.6, flip: rng() < 0.5 });
     }
+  }
+  // Farolas de neón a los lados, o conos en las curvas cerradas de los otros circuitos
+  for (let i = 0; i < track.n; i += 14) {
+    if (track.theme.kind === 'neon') place(i, (i / 14) % 2 ? hw + 30 : -(hw + 30), { frame: 9, h: 115, size: 1, flip: (i / 14) % 2 === 0 });
+    else if (Math.abs(track.curv[i]) > 0.004) place(i, -Math.sign(track.curv[i]) * (hw + 26), { cone: true, h: 24, size: 0.3 });
   }
   return items;
 }
@@ -233,8 +383,8 @@ export function createRenderer(track, seed = 1) {
   const g0 = u32(track.theme.grass[0]), g1 = u32(track.theme.grass[1]);
   const low = document.createElement('canvas');
   const lg = low.getContext('2d');
-  let W = 0, H = 0, hy = 0, F = 0, camH = 0, img = null, out = null;
-  const cam = { x: 0, y: 0, angle: 0, ready: false };
+  let W = 0, H = 0, hy = 0, F = 0, baseF = 0, camH = 0, img = null, out = null;
+  const cam = { x: 0, y: 0, angle: 0, ready: false, kick: 0 };
 
   function resize(screenW, screenH) {
     const px = clamp(Math.round(Math.sqrt(screenW * screenH) / 260), 2, 5);
@@ -244,7 +394,7 @@ export function createRenderer(track, seed = 1) {
     low.height = H;
     const portrait = H > W;
     hy = Math.round(H * (portrait ? 0.42 : 0.38));
-    F = Math.min(W * 0.9, H * 1.1);
+    F = baseF = Math.min(W * 0.9, H * 1.1);
     camH = ((H * 0.86 - hy) * CAM_DIST) / F;
     img = lg.createImageData(W, H);
     out = new Uint32Array(img.data.buffer);
@@ -267,6 +417,8 @@ export function createRenderer(track, seed = 1) {
     } else if (k.spin <= 0) {
       cam.angle += angleDiff(k.angle, cam.angle) * Math.min(1, dt * 7);
     }
+    // Con turbo la cámara abre el ángulo: sensación de más velocidad.
+    cam.kick += ((k.boost > 0 ? 1 : 0) - cam.kick) * Math.min(1, dt * 4);
     cam.x = k.x - Math.cos(cam.angle) * CAM_DIST;
     cam.y = k.y - Math.sin(cam.angle) * CAM_DIST;
   }
@@ -332,6 +484,48 @@ export function createRenderer(track, seed = 1) {
     lg.fillRect(0, hy - 2, W, (H - hy) * 0.3 + 2);
   }
 
+  // Arco de meta: dos postes a los lados de la línea y una pancarta a cuadros.
+  const arch = (() => {
+    const off = track.halfWidth + 16;
+    return { x: track.pts[0].x, y: track.pts[0].y, l: pointAt(track, 0, -off), r: pointAt(track, 0, off) };
+  })();
+
+  function drawArch(g, t) {
+    const L = project(arch.l.x, arch.l.y), R = project(arch.r.x, arch.r.y);
+    if (!L || !R) return;
+    const hL = 95 * L.s, hR = 95 * R.s, wL = 7 * L.s, wR = 7 * R.s;
+    g.fillStyle = '#3a3560';
+    g.fillRect(L.x - wL / 2, L.y - hL, wL, hL);
+    g.fillRect(R.x - wR / 2, R.y - hR, wR, hR);
+    const bh = 22 * (L.s + R.s) / 2;
+    const top = (L.y - hL + R.y - hR) / 2;
+    g.fillStyle = '#14122b';
+    g.fillRect(L.x, top - 2, R.x - L.x, bh + 4);
+    const cells = 16, cw = (R.x - L.x) / cells;
+    for (let r = 0; r < 2; r++) {
+      for (let k = 0; k < cells; k++) {
+        if ((k + r) & 1) continue;
+        g.fillStyle = '#ffffff';
+        g.fillRect(L.x + k * cw, top + (r * bh) / 2, cw, bh / 2);
+      }
+    }
+    g.fillStyle = 'rgba(20,18,43,0.85)';
+    const tx = (L.x + R.x) / 2, tw = Math.abs(R.x - L.x) * 0.5;
+    g.fillRect(tx - tw / 2, top - bh * 0.15, tw, bh * 1.3);
+    g.fillStyle = Math.sin(t * 4) > 0 ? '#ffcf3f' : '#ff9f43';
+    g.font = `800 ${Math.max(4, bh * 0.75)}px system-ui, sans-serif`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText('DERRAPE TOTAL', tx, top + bh / 2, tw * 0.92);
+  }
+
+  function shadow(g, x, y, w) {
+    g.fillStyle = 'rgba(0,0,0,0.28)';
+    g.beginPath();
+    g.ellipse(x, y, w * 0.5, w * 0.12, 0, 0, Math.PI * 2);
+    g.fill();
+  }
+
   function drawSprites(g, race, t, particles) {
     const list = [];
     const add = (o, kind) => {
@@ -343,59 +537,88 @@ export function createRenderer(track, seed = 1) {
     for (const c of race.coins) if (c.active) add(c, 'coin');
     for (const o of race.oils) add(o, 'oil');
     for (const r of race.rockets) add(r, 'rocket');
+    for (const h of race.hazards ?? []) if (h.kind === 'block') add(h, 'block');
     for (const k of race.karts) add(k, 'kart');
+    add(arch, 'arch');
     list.sort((a, b) => b.p.z - a.p.z);
+    const decorOk = ready(DECOR), itemsOk = ready(ITEMS);
     for (const { p, o, kind } of list) {
       const { x, y, s } = p;
-      if (kind === 'scenery') drawScenery(g, x, y, s, o, theme, t);
-      else if (kind === 'kart') {
+      if (kind === 'scenery') {
+        if (o.cone) {
+          if (itemsOk) blit(g, ITEMS, ITEM_F.cone, x, y, o.h * s);
+        } else if (decorOk && o.frame !== undefined) {
+          shadow(g, x, y, o.h * s * 0.6);
+          blit(g, DECOR, DECOR_F[o.frame], x, y, o.h * s, o.flip);
+        } else drawScenery(g, x, y, s, o, theme, t);
+      } else if (kind === 'kart') {
         const rel = angleDiff(o.angle + (o.spin > 0 ? o.spin * 14 : 0), cam.angle);
         drawKart(g, x, y, s, o, rel, t);
+      } else if (kind === 'arch') drawArch(g, t);
+      else if (kind === 'block') {
+        const name = BLOCK_OF[theme.kind] ?? 'tires';
+        shadow(g, x, y, 40 * s);
+        if (itemsOk) blit(g, ITEMS, ITEM_F[name], x, y, (name === 'concrete' ? 26 : 38) * s);
+        else {
+          g.fillStyle = '#1a1a24';
+          g.fillRect(x - 16 * s, y - 30 * s, 32 * s, 30 * s);
+        }
       } else if (kind === 'box') {
-        const r = 9 * s, bob = Math.sin(t * 3 + o.x) * 2 * s;
-        const hue = (t * 120 + o.x) % 360;
-        g.fillStyle = 'rgba(0,0,0,0.25)';
-        g.beginPath();
-        g.ellipse(x, y, r, r * 0.25, 0, 0, Math.PI * 2);
-        g.fill();
-        g.fillStyle = `hsl(${hue} 90% 60%)`;
-        g.beginPath();
-        g.moveTo(x, y - r * 3.2 + bob);
-        g.lineTo(x + r, y - r * 2 + bob);
-        g.lineTo(x, y - r * 0.8 + bob);
-        g.lineTo(x - r, y - r * 2 + bob);
-        g.closePath();
-        g.fill();
-        g.fillStyle = 'rgba(255,255,255,0.7)';
-        g.fillRect(x - r * 0.25, y - r * 2.6 + bob, r * 0.3, r * 0.6);
+        const r = 9 * s, bob = Math.sin(t * 3 + o.x) * 2.5 * s;
+        shadow(g, x, y, 22 * s);
+        if (itemsOk) {
+          g.save();
+          g.translate(x, y - 14 * s + bob);
+          g.rotate(Math.sin(t * 2 + o.x) * 0.15);
+          blit(g, ITEMS, ITEM_F.box, 0, 12 * s, 24 * s);
+          g.restore();
+        } else {
+          g.fillStyle = `hsl(${(t * 120 + o.x) % 360} 90% 60%)`;
+          g.beginPath();
+          g.moveTo(x, y - r * 3.2 + bob);
+          g.lineTo(x + r, y - r * 2 + bob);
+          g.lineTo(x, y - r * 0.8 + bob);
+          g.lineTo(x - r, y - r * 2 + bob);
+          g.closePath();
+          g.fill();
+        }
       } else if (kind === 'coin') {
-        const r = 6 * s;
-        const wobble = Math.abs(Math.cos(t * 5 + o.x * 0.1));
-        g.fillStyle = '#ffcf3f';
-        g.beginPath();
-        g.ellipse(x, y - r * 2, Math.max(0.5, r * wobble), r, 0, 0, Math.PI * 2);
-        g.fill();
-        g.fillStyle = '#c98a00';
-        g.fillRect(x - Math.max(0.5, r * wobble * 0.3), y - r * 2.5, Math.max(1, r * wobble * 0.6), r);
+        const h = 15 * s, wobble = Math.max(0.15, Math.abs(Math.cos(t * 4 + o.x * 0.1)));
+        if (itemsOk) {
+          g.save();
+          g.translate(x, 0);
+          g.scale(wobble, 1);
+          blit(g, ITEMS, ITEM_F.coin, 0, y - 4 * s, h);
+          g.restore();
+        } else {
+          g.fillStyle = '#ffcf3f';
+          g.beginPath();
+          g.ellipse(x, y - h, Math.max(0.5, (h / 2) * wobble), h / 2, 0, 0, Math.PI * 2);
+          g.fill();
+        }
       } else if (kind === 'oil') {
         const r = 16 * s;
         g.fillStyle = '#14122b';
         g.beginPath();
         g.ellipse(x, y, r, r * 0.3, 0, 0, Math.PI * 2);
         g.fill();
-        g.fillStyle = 'rgba(180,140,255,0.35)';
+        g.fillStyle = 'rgba(120,200,255,0.35)';
         g.beginPath();
         g.ellipse(x - r * 0.3, y - r * 0.05, r * 0.35, r * 0.08, 0, 0, Math.PI * 2);
         g.fill();
+        if (itemsOk) blit(g, ITEMS, ITEM_F.oil, x + r * 0.4, y, 10 * s);
       } else if (kind === 'rocket') {
-        const r = 6 * s;
-        g.fillStyle = '#ff9f43';
+        const rel = angleDiff(o.angle, cam.angle);
+        if (itemsOk) blit(g, ITEMS, ITEM_F.rocket, x, y - 6 * s, 14 * s, Math.sin(rel) < 0);
+        else {
+          g.fillStyle = '#ff5c7a';
+          g.beginPath();
+          g.arc(x, y - 9 * s, 6 * s, 0, Math.PI * 2);
+          g.fill();
+        }
+        g.fillStyle = '#ffcf3f';
         g.beginPath();
-        g.arc(x, y - r * 1.2, r * (0.9 + Math.random() * 0.4), 0, Math.PI * 2);
-        g.fill();
-        g.fillStyle = '#ff5c7a';
-        g.beginPath();
-        g.arc(x, y - r * 1.6, r, 0, Math.PI * 2);
+        g.arc(x, y - 6 * s, s * (2 + Math.random() * 2), 0, Math.PI * 2);
         g.fill();
       }
     }
@@ -412,6 +635,7 @@ export function createRenderer(track, seed = 1) {
     /** Suelo y cielo en baja resolución (estilo retro); karts y objetos a resolución completa. */
     draw(ctx, screenW, screenH, race, t, particles) {
       if (!img || low.width !== W) resize(screenW, screenH);
+      F = baseF * (1 - 0.1 * cam.kick);
       drawFloor();
       drawSky(t);
       ctx.imageSmoothingEnabled = false;

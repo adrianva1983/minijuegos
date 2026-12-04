@@ -20,6 +20,11 @@ const DRIFT_BIG = 1.4; // s para el turbo largo
 const SPACING = 10; // separación de la línea central muestreada
 const SPIN_TIME = 1.0;
 const ROCKET_SPEED = 520;
+export const ITEM_ROLL = 1; // s de «ruleta» antes de poder usar un objeto recién cogido
+export const PAD_BOOST = 0.9;
+export const BLOCK_R = 16; // radio de un obstáculo sólido
+export const MUD_R = 34; // radio de una zona de barro
+export const MUD_SPEED = 135;
 
 export const KART_COLORS = ['#ffcf3f', '#ff5c7a', '#4cd964', '#5cb8ff', '#b18cff', '#ff9f43'];
 export const KART_NAMES = ['Tú', 'Bólido', 'Turbina', 'Petardo', 'Gominola', 'Tornillo'];
@@ -69,7 +74,7 @@ export function buildTrack(def) {
   }
   const pad = 400;
   return {
-    name: def.name, theme: def.theme, halfWidth: def.halfWidth, pts, dirs, ang, curv, n, spacing, length,
+    name: def.name, theme: def.theme, halfWidth: def.halfWidth, padDefs: def.pads ?? [], hazardDefs: def.hazards ?? [], pts, dirs, ang, curv, n, spacing, length,
     bounds: { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad },
   };
 }
@@ -92,7 +97,7 @@ export function nearest(track, x, y, hint = null, range = 30) {
   return { i: best, dist: Math.sqrt(bestD), lateral: d.x * (y - p.y) - d.y * (x - p.x) };
 }
 
-const pointAt = (track, i, lateral) => {
+export const pointAt = (track, i, lateral) => {
   const p = track.pts[((i % track.n) + track.n) % track.n], d = track.dirs[((i % track.n) + track.n) % track.n];
   return { x: p.x - d.y * lateral, y: p.y + d.x * lateral };
 };
@@ -112,7 +117,7 @@ export function createRace({ trackIndex = 0, seed = 1, laps = LAPS } = {}) {
       x: p.x, y: p.y, angle: track.ang[idx], speed: 0,
       idx, lateral: (slot % 2 ? -1 : 1) * hw * 0.4, lapsDone: -1, half: true, progress: -track.n + idx,
       finished: false, finishTime: 0, place: 0,
-      item: null, boost: 0, drift: 0, driftDir: 0, spin: 0, coins: 0,
+      item: null, itemRoll: 0, boost: 0, drift: 0, driftDir: 0, spin: 0, coins: 0, padCd: 0, crashCd: 0, inMud: false,
       skill: id === 0 ? 1 : 0.86 + rng() * 0.1, lane: (rng() - 0.5) * 0.9, itemAt: null,
     };
   });
@@ -125,8 +130,13 @@ export function createRace({ trackIndex = 0, seed = 1, laps = LAPS } = {}) {
     const lane = [-0.4, 0, 0.4][Math.floor(rng() * 3)] * hw;
     for (let c = 0; c < 5; c++) coins.push({ ...pointAt(track, Math.floor(track.n * f) + c * 4, lane), active: true, timer: 0 });
   }
+  const pads = track.padDefs.map(([f, l]) => {
+    const idx = Math.floor(track.n * f);
+    return { ...pointAt(track, idx, l * hw), idx, lat: l * hw, angle: track.ang[idx] };
+  });
+  const hazards = track.hazardDefs.map(([f, l, kind]) => ({ ...pointAt(track, Math.floor(track.n * f), l * hw), kind, r: kind === 'mud' ? MUD_R : BLOCK_R }));
   return {
-    track, laps, karts, boxes, coins, oils: [], rockets: [], rng,
+    track, laps, karts, boxes, coins, pads, hazards, oils: [], rockets: [], rng,
     phase: 'countdown', countdown: 3, time: 0, finishedCount: 0, events: [],
   };
 }
@@ -184,9 +194,9 @@ function drive(race, k, inp, dt) {
     k.speed *= Math.pow(0.12, dt);
   } else {
     const onRoad = Math.abs(k.lateral) <= track.halfWidth + 6;
-    let top = (onRoad ? MAX_SPEED : OFFROAD_SPEED) * (k.isPlayer ? 1 : 1);
+    let top = !onRoad ? OFFROAD_SPEED : k.inMud ? MUD_SPEED : MAX_SPEED;
     if (k.boost > 0) {
-      top = onRoad ? MAX_SPEED * BOOST_MUL : OFFROAD_SPEED * 1.6;
+      top = onRoad && !k.inMud ? MAX_SPEED * BOOST_MUL : top * 1.6;
       k.boost = Math.max(0, k.boost - dt);
     }
     const throttle = clamp(inp.throttle ?? 0, -1, 1);
@@ -213,7 +223,8 @@ function drive(race, k, inp, dt) {
     }
     const grip = clamp(k.speed / 90, 0, 1);
     k.angle += steer * TURN * grip * (k.driftDir ? DRIFT_TURN : 1) * dt;
-    if (inp.useItem && k.item) useItem(race, k);
+    k.itemRoll = Math.max(0, k.itemRoll - dt);
+    if (inp.useItem && k.item && k.itemRoll === 0) useItem(race, k);
   }
   k.x += Math.cos(k.angle) * k.speed * dt;
   k.y += Math.sin(k.angle) * k.speed * dt;
@@ -268,6 +279,45 @@ function collideKarts(race) {
   }
 }
 
+function hazardsAndPads(race, dt) {
+  const { n } = race.track;
+  for (const k of race.karts) {
+    k.padCd = Math.max(0, k.padCd - dt);
+    k.crashCd = Math.max(0, k.crashCd - dt);
+    for (const p of race.pads) {
+      let di = Math.abs(k.idx - p.idx);
+      di = Math.min(di, n - di);
+      if (di <= 2 && Math.abs(k.lateral - p.lat) < 24 && k.spin === 0) {
+        k.boost = Math.max(k.boost, PAD_BOOST);
+        k.speed = Math.max(k.speed, MAX_SPEED * 1.05);
+        if (k.padCd === 0) race.events.push({ type: 'pad', id: k.id, x: p.x, y: p.y });
+        k.padCd = 0.5;
+      }
+    }
+    const wasMud = k.inMud;
+    k.inMud = false;
+    for (const h of race.hazards) {
+      const dx = k.x - h.x, dy = k.y - h.y;
+      const d = Math.hypot(dx, dy);
+      if (h.kind === 'mud') {
+        if (d < h.r) k.inMud = true;
+      } else if (d < KART_R + h.r) {
+        // Choque contra un obstáculo: lo saca fuera y pierde casi toda la velocidad.
+        const nx = d > 1e-6 ? dx / d : -Math.cos(k.angle), ny = d > 1e-6 ? dy / d : -Math.sin(k.angle);
+        k.x = h.x + nx * (KART_R + h.r + 0.5);
+        k.y = h.y + ny * (KART_R + h.r + 0.5);
+        k.speed *= 0.35;
+        k.drift = 0;
+        k.driftDir = 0;
+        k.boost = 0;
+        if (k.crashCd === 0) race.events.push({ type: 'crash', id: k.id, x: h.x, y: h.y });
+        k.crashCd = 0.4;
+      }
+    }
+    if (k.inMud && !wasMud) race.events.push({ type: 'mud', id: k.id, x: k.x, y: k.y });
+  }
+}
+
 /** Avanza la carrera dt segundos. inputs: { [idKart]: { steer: -1..1, throttle: -1..1, useItem } }. */
 export function stepRace(race, inputs, dt) {
   race.events = [];
@@ -286,6 +336,8 @@ export function stepRace(race, inputs, dt) {
   for (const k of race.karts) drive(race, k, inputs[k.id] ?? {}, dt);
   collideKarts(race);
 
+  hazardsAndPads(race, dt);
+
   const reach = (o, r) => race.karts.find((k) => (k.x - o.x) ** 2 + (k.y - o.y) ** 2 < (KART_R + r) ** 2);
   for (const box of race.boxes) {
     if (!box.active) {
@@ -299,6 +351,7 @@ export function stepRace(race, inputs, dt) {
       box.timer = 3;
       if (!k.item) {
         k.item = chooseItem(race, k);
+        k.itemRoll = ITEM_ROLL;
         race.events.push({ type: 'item', id: k.id, item: k.item, x: box.x, y: box.y });
       }
     }

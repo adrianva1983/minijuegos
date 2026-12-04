@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { TRACKS } from '../src/games/kart/tracks.js';
 import {
   buildTrack, nearest, createRace, stepRace, standings, CUP_POINTS, raceScore,
-  MAX_SPEED, OFFROAD_SPEED, KART_R,
+  MAX_SPEED, OFFROAD_SPEED, KART_R, MUD_SPEED, ITEM_ROLL, BLOCK_R,
 } from '../src/games/kart/logic.js';
 import { botInput } from '../src/games/kart/bots.js';
 
@@ -152,9 +152,73 @@ test('item box gives an item once, then respawns', () => {
   assert.ok(['turbo', 'oil', 'rocket'].includes(k.item));
   assert.equal(box.active, false);
   assert.ok(race.events.some((e) => e.type === 'item'));
+  assert.equal(k.itemRoll, 1);
+  const item = k.item;
+  stepRace(race, { 0: { ...NONE, useItem: true } }, 1 / 60);
+  assert.equal(k.item, item, 'la ruleta todavía gira: no se puede usar');
   placeAt(race, k, 5); // se aparta para que la caja pueda reaparecer
   run(race, NONE, 4);
   assert.equal(box.active, true);
+});
+
+test('every circuit has boost pads and traps on the road, away from the item boxes', () => {
+  for (let ti = 0; ti < TRACKS.length; ti++) {
+    const race = createRace({ trackIndex: ti, seed: 1 });
+    assert.ok(race.pads.length >= 2, TRACKS[ti].name);
+    assert.ok(race.hazards.some((h) => h.kind === 'block') && race.hazards.some((h) => h.kind === 'mud'));
+    for (const o of [...race.pads, ...race.hazards]) {
+      assert.ok(nearest(race.track, o.x, o.y).dist < race.track.halfWidth, 'sobre el asfalto');
+      for (const b of race.boxes) assert.ok(Math.hypot(b.x - o.x, b.y - o.y) > 90, 'lejos de las cajas');
+    }
+  }
+});
+
+test('a boost pad launches the kart', () => {
+  const race = createRace({ trackIndex: 0, seed: 1 });
+  race.phase = 'race';
+  race.karts.length = 1;
+  const k = race.karts[0];
+  const pad = race.pads[0];
+  placeAt(race, k, pad.idx - 6, pad.lat);
+  k.idx = pad.idx - 6;
+  k.speed = 150;
+  let got = false;
+  for (let i = 0; i < 40; i++) {
+    stepRace(race, { 0: GAS }, 1 / 60);
+    got ||= race.events.some((e) => e.type === 'pad');
+  }
+  assert.ok(got);
+  assert.ok(k.boost > 0 && k.speed > MAX_SPEED);
+});
+
+test('crashing into an obstacle stops the kart outside it; mud slows it', () => {
+  const race = createRace({ trackIndex: 0, seed: 1 });
+  race.phase = 'race';
+  race.karts.length = 1;
+  const k = race.karts[0];
+  const block = race.hazards.find((h) => h.kind === 'block');
+  const at = nearest(race.track, block.x, block.y);
+  placeAt(race, k, at.i - 8, at.lateral);
+  k.idx = at.i - 8;
+  k.speed = MAX_SPEED;
+  let crashed = false;
+  for (let i = 0; i < 60; i++) {
+    stepRace(race, { 0: GAS }, 1 / 60);
+    crashed ||= race.events.some((e) => e.type === 'crash');
+    assert.ok(Math.hypot(k.x - block.x, k.y - block.y) >= KART_R + BLOCK_R - 0.01, 'nunca dentro del obstáculo');
+  }
+  assert.ok(crashed);
+  assert.ok(k.speed < MAX_SPEED * 0.8);
+
+  const mud = race.hazards.find((h) => h.kind === 'mud');
+  k.x = mud.x; k.y = mud.y; k.speed = MAX_SPEED; k.boost = 0;
+  stepRace(race, { 0: GAS }, 1 / 60);
+  for (let i = 0; i < 20; i++) {
+    k.x = mud.x; k.y = mud.y; // se queda dentro del barro
+    stepRace(race, { 0: GAS }, 1 / 60);
+  }
+  assert.ok(k.inMud);
+  assert.ok(k.speed < MAX_SPEED * 0.85 && k.speed >= MUD_SPEED - 1, String(k.speed));
 });
 
 test('turbo raises top speed for a while', () => {
@@ -242,15 +306,17 @@ test('karts bump each other instead of overlapping', () => {
 test('bots alone finish a 3-lap race on every circuit', () => {
   for (let ti = 0; ti < TRACKS.length; ti++) {
     const race = createRace({ trackIndex: ti, seed: 7 });
-    let s = 0;
+    let s = 0, crashes = 0;
     while (!race.karts.every((k) => k.finished) && s < 240) {
       const inputs = {};
       for (const k of race.karts) inputs[k.id] = botInput(race, k);
       stepRace(race, inputs, 1 / 30);
+      crashes += race.events.filter((e) => e.type === 'crash').length;
       s += 1 / 30;
       for (const k of race.karts) assert.ok(Number.isFinite(k.x) && Number.isFinite(k.y));
     }
     assert.ok(race.karts.every((k) => k.finished), `${TRACKS[ti].name}: finished ${race.karts.filter((k) => k.finished).length}/6 in ${s.toFixed(0)} s`);
     assert.ok(s > 30, 'a race should not be trivially short');
+    assert.ok(crashes <= 6, `${TRACKS[ti].name}: los bots chocan demasiado (${crashes})`);
   }
 });
