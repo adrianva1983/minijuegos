@@ -63,6 +63,23 @@ test('nearest finds the index and the signed lateral offset', () => {
   assert.ok(Math.abs(nearest(t, k.x, k.y, 100).lateral + 30) < 3);
 });
 
+test('leaving the road at full speed brakes hard and marks the kart as off-road', () => {
+  const race = createRace({ trackIndex: 0, seed: 1 });
+  race.phase = 'race';
+  race.karts.length = 1;
+  const k = race.karts[0];
+  placeAt(race, k, 10);
+  stepRace(race, { 0: GAS }, 1 / 60);
+  assert.equal(k.offroad, false);
+  k.speed = MAX_SPEED;
+  for (let s = 0; s < 0.3; s += 1 / 60) {
+    placeAt(race, k, nearest(race.track, k.x, k.y, k.idx).i, race.track.halfWidth + 60);
+    stepRace(race, { 0: GAS }, 1 / 60);
+  }
+  assert.equal(k.offroad, true);
+  assert.ok(k.speed <= MAX_SPEED * 0.55, `tras 0,3 s fuera: ${k.speed}`);
+});
+
 test('createRace: 6 karts on the grid behind the line, frozen during the countdown', () => {
   const race = createRace({ trackIndex: 0, seed: 1 });
   assert.equal(race.karts.length, 6);

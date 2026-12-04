@@ -127,6 +127,7 @@ const SOUNDS = {
   bump: () => noise({ dur: 0.08, vol: 0.2, freq: 800 }),
   pad: () => { tone({ freq: 400, to: 1400, dur: 0.3, type: 'sawtooth', vol: 0.08 }); noise({ dur: 0.25, vol: 0.12, freq: 4000 }); },
   mud: () => noise({ dur: 0.3, vol: 0.3, freq: 400 }),
+  rumble: () => noise({ dur: 0.12, vol: 0.14, freq: 260 }),
   roll: () => tone({ freq: 900 + Math.random() * 400, dur: 0.03, type: 'square', vol: 0.05 }),
   lap: () => { tone({ freq: 784, dur: 0.1, type: 'square', vol: 0.12 }); tone({ freq: 1047, dur: 0.18, type: 'square', vol: 0.12, delay: 0.1 }); },
 };

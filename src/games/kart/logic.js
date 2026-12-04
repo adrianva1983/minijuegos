@@ -4,7 +4,7 @@ import { clamp, angleDiff, makeRng } from '../../core/math.js';
 
 export const LAPS = 3;
 export const MAX_SPEED = 300; // unidades/s en asfalto
-export const OFFROAD_SPEED = 120; // en la hierba
+export const OFFROAD_SPEED = 100; // fuera del asfalto
 export const BOOST_MUL = 1.45;
 export const KART_R = 11;
 export const CUP_POINTS = [15, 12, 10, 8, 6, 4];
@@ -13,6 +13,7 @@ const ACCEL = 170;
 const BRAKE = 420;
 const COAST = 60;
 const OVERSPEED_DECAY = 320;
+const OFFROAD_DECAY = 700; // al salirse de la pista se frena de golpe
 const TURN = 2.3; // rad/s a velocidad plena
 const DRIFT_TURN = 1.2;
 const DRIFT_MIN = 0.7; // s de derrape para un miniturbo
@@ -117,7 +118,7 @@ export function createRace({ trackIndex = 0, seed = 1, laps = LAPS } = {}) {
       x: p.x, y: p.y, angle: track.ang[idx], speed: 0,
       idx, lateral: (slot % 2 ? -1 : 1) * hw * 0.4, lapsDone: -1, half: true, progress: -track.n + idx,
       finished: false, finishTime: 0, place: 0,
-      item: null, itemRoll: 0, boost: 0, drift: 0, driftDir: 0, spin: 0, coins: 0, padCd: 0, crashCd: 0, inMud: false,
+      offroad: false, item: null, itemRoll: 0, boost: 0, drift: 0, driftDir: 0, spin: 0, coins: 0, padCd: 0, crashCd: 0, inMud: false,
       skill: id === 0 ? 1 : 0.86 + rng() * 0.1, lane: (rng() - 0.5) * 0.9, itemAt: null,
     };
   });
@@ -194,16 +195,17 @@ function drive(race, k, inp, dt) {
     k.speed *= Math.pow(0.12, dt);
   } else {
     const onRoad = Math.abs(k.lateral) <= track.halfWidth + 6;
+    k.offroad = !onRoad;
     let top = !onRoad ? OFFROAD_SPEED : k.inMud ? MUD_SPEED : MAX_SPEED;
     if (k.boost > 0) {
       top = onRoad && !k.inMud ? MAX_SPEED * BOOST_MUL : top * 1.6;
       k.boost = Math.max(0, k.boost - dt);
     }
     const throttle = clamp(inp.throttle ?? 0, -1, 1);
-    if (throttle > 0) k.speed += ACCEL * throttle * (k.boost > 0 ? 2 : 1) * dt;
+    if (throttle > 0) k.speed += ACCEL * throttle * (k.boost > 0 ? 2 : onRoad ? 1 : 0.6) * dt;
     else if (throttle < 0) k.speed -= BRAKE * -throttle * dt;
     else k.speed -= COAST * dt;
-    if (k.speed > top) k.speed = Math.max(top, k.speed - OVERSPEED_DECAY * dt);
+    if (k.speed > top) k.speed = Math.max(top, k.speed - (onRoad ? OVERSPEED_DECAY : OFFROAD_DECAY) * dt);
     k.speed = Math.max(0, k.speed);
 
     // Derrape: girar a tope a buena velocidad carga chispas; al soltar, miniturbo.

@@ -19,6 +19,76 @@ const PLACE_COLOR = ['#ffcf3f', '#dfe6f0', '#e09a5b'];
 const CONFETTI = ['#ffcf3f', '#ff5c7a', '#4cd964', '#5cb8ff', '#b18cff', '#ff9f43'];
 const ICONS = Object.values(ITEM_ICON);
 
+const KMH = 0.4; // unidades del mundo por segundo -> km/h que se muestran (300 -> 120 km/h)
+const GAUGE_MAX = 200;
+
+/** Velocímetro de aguja con la cifra en el centro. */
+function drawSpeedo(ctx, cx, cy, r, kmh, boost, offroad, t) {
+  const a0 = Math.PI * 0.75, sweep = Math.PI * 1.5;
+  const f = clamp(kmh / GAUGE_MAX, 0, 1);
+  const warn = offroad && Math.sin(t * 14) > 0;
+  ctx.save();
+  ctx.fillStyle = 'rgba(20,18,43,0.82)';
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.lineCap = 'round';
+  ctx.lineWidth = r * 0.14;
+  ctx.strokeStyle = warn ? '#7a1f2e' : '#3a3560';
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * 0.8, a0, a0 + sweep);
+  ctx.stroke();
+  ctx.strokeStyle = offroad ? '#ff3b4f' : boost ? '#ff9f43' : '#4be3c1';
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * 0.8, a0, a0 + sweep * Math.max(0.001, f));
+  ctx.stroke();
+  // Marcas cada 20 km/h
+  ctx.strokeStyle = 'rgba(244,241,255,0.55)';
+  ctx.lineWidth = Math.max(1, r * 0.03);
+  for (let v = 0; v <= GAUGE_MAX; v += 20) {
+    const a = a0 + sweep * (v / GAUGE_MAX), big = v % 100 === 0;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * r * (big ? 0.52 : 0.58), cy + Math.sin(a) * r * (big ? 0.52 : 0.58));
+    ctx.lineTo(cx + Math.cos(a) * r * 0.66, cy + Math.sin(a) * r * 0.66);
+    ctx.stroke();
+  }
+  // Aguja
+  const an = a0 + sweep * f;
+  ctx.strokeStyle = '#ff5c7a';
+  ctx.lineWidth = Math.max(2, r * 0.06);
+  ctx.beginPath();
+  ctx.moveTo(cx - Math.cos(an) * r * 0.12, cy - Math.sin(an) * r * 0.12);
+  ctx.lineTo(cx + Math.cos(an) * r * 0.72, cy + Math.sin(an) * r * 0.72);
+  ctx.stroke();
+  ctx.fillStyle = '#f4f1ff';
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * 0.08, 0, Math.PI * 2);
+  ctx.fill();
+  // Cifra
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = offroad ? '#ff8a99' : boost ? '#ffcf3f' : '#f4f1ff';
+  ctx.font = `900 ${Math.round(r * 0.42)}px system-ui, sans-serif`;
+  ctx.fillText(String(Math.round(kmh)), cx, cy + r * 0.42);
+  ctx.font = `700 ${Math.round(r * 0.2)}px system-ui, sans-serif`;
+  ctx.fillStyle = 'rgba(244,241,255,0.7)';
+  ctx.fillText('km/h', cx, cy + r * 0.72);
+  if (offroad) {
+    // Aviso encima del velocímetro
+    const fs = Math.round(clamp(r * 0.32, 12, 17));
+    ctx.font = `800 ${fs}px system-ui, sans-serif`;
+    ctx.textAlign = 'right';
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(20,18,43,0.9)';
+    const txt = '⚠ Fuera de pista';
+    const tx = cx + r * 0.75, ty = cy - r - fs * 0.9;
+    ctx.strokeText(txt, tx, ty);
+    ctx.fillStyle = warn ? '#ff3b4f' : '#ffcf3f';
+    ctx.fillText(txt, tx, ty);
+  }
+  ctx.restore();
+}
+
 /** Semáforo de salida: se encienden las rojas una a una y al final todas en verde. */
 function drawLights(ctx, w, h, lit, green) {
   const r = clamp(Math.min(w, h) * 0.045, 14, 30), gap = r * 0.6;
@@ -102,7 +172,7 @@ export default {
     let race = null, renderer = null;
     let state = 'intro'; // intro | racing | results
     let t = 0, finishTimer = 0, steerKey = 0, useQueued = false, flash = 0, flashColor = '92,184,255';
-    let goTimer = 0, rollTick = 0, wasRolling = false;
+    let goTimer = 0, rollTick = 0, wasRolling = false, shownKmh = 0, wasOff = false;
     const cup = { points: KART_NAMES.map(() => 0), score: 0 };
     if (debug) window.__kartRace = () => race; // solo para pruebas
 
@@ -131,6 +201,8 @@ export default {
       finishTimer = 0;
       goTimer = 0;
       wasRolling = false;
+      shownKmh = 0;
+      wasOff = false;
       state = 'racing';
       toasts.show(`Carrera ${i + 1}/3 · ${race.track.name}`, '#ffcf3f', 2.6);
       paintItem();
@@ -270,6 +342,7 @@ export default {
       stepRace(race, inputs, dt);
       handleEvents();
       renderer.follow(me, dt);
+      shownKmh += (me.speed * KMH - shownKmh) * Math.min(1, dt * 10);
       // Humo y chispas al derrapar, salpicaduras en el barro
       if (race.phase === 'race' && me.speed > 60) {
         const bx = me.x - Math.cos(me.angle) * 10, by = me.y - Math.sin(me.angle) * 10;
@@ -278,12 +351,24 @@ export default {
           const col = me.drift >= 1.4 ? '#ff9f43' : me.drift >= 0.7 ? '#5cb8ff' : 'rgba(235,235,245,0.8)';
           for (const side of [-1, 1]) burstAt(bx + sx * side, by + sy * side, { count: 1, color: col, speed: 30, life: 0.3, size: 0.9, gravity: -30 });
         }
+        // Fuera de la pista: polvo (o chispas en la ciudad), temblor y ruido de rodar por el suelo
+        if (me.offroad && me.spin === 0) {
+          const kind = race.track.theme.kind;
+          const dust = kind === 'neon' ? '#38f9d7' : kind === 'desert' ? '#e9c46a' : Math.random() < 0.5 ? '#7cb342' : '#8a6440';
+          for (const side of [-1, 1]) {
+            burstAt(bx + sx * side, by + sy * side, { count: 1, color: dust, speed: 45, life: 0.45, size: 1.5, gravity: 60, angle: -Math.PI / 2, spread: 2.4 });
+          }
+          shake.add(dt * 14);
+          sfx('rumble', 0.13);
+          if (!wasOff) vibrate(40);
+        }
         if (me.inMud && Math.random() < 0.5) {
           const mud = race.track.theme.kind === 'neon' ? '#5cb8ff' : race.track.theme.kind === 'desert' ? '#c48a3f' : '#6b4a2b';
           burstAt(bx, by, { count: 2, color: mud, speed: 50, life: 0.4, size: 1.4, gravity: 120, angle: -Math.PI / 2, spread: 2 });
         }
       }
       engine.set(clamp(me.speed / (MAX_SPEED * 1.45), 0, 1), me.boost > 0);
+      wasOff = race.phase === 'race' && me.offroad;
       if (me.finished) {
         finishTimer += dt;
         if (finishTimer > 2.8) showResults();
@@ -323,6 +408,10 @@ export default {
       if (flash > 0) {
         ctx.fillStyle = `rgba(${flashColor},${flash * 2})`;
         ctx.fillRect(0, 0, w, h);
+      }
+      if (race.phase === 'race') {
+        const r = clamp(Math.min(w, h) * 0.085, 34, 54);
+        drawSpeedo(ctx, w - 54, h - 18 - 76 - 14 - r, r, shownKmh, me.boost > 0, me.offroad, t);
       }
       // Puesto en grande, abajo a la izquierda
       if (race.phase === 'race') {
