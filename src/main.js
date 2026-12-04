@@ -1,6 +1,7 @@
 import { games } from './games/registry.js';
 import { getBest } from './core/storage.js';
 import { isMuted, setMuted, onMuteChange } from './core/audio.js';
+import { accountButton, openRanking, initAccount } from './account.js';
 
 let offMute = null;
 /** Round button that toggles sound and vibration. */
@@ -34,9 +35,14 @@ function renderMenu() {
       </div>
     </header>
     <div class="game-grid"></div>`;
-  menu.querySelector('.menu-header').appendChild(soundButton());
+  const actions = document.createElement('div');
+  actions.className = 'header-actions';
+  actions.append(accountButton(), soundButton());
+  menu.querySelector('.menu-header').appendChild(actions);
   const grid = menu.querySelector('.game-grid');
   for (const g of games) {
+    const tile = document.createElement('div');
+    tile.className = 'game-tile';
     const card = document.createElement('button');
     card.className = 'game-card';
     const best = getBest(g.id);
@@ -50,7 +56,13 @@ function renderMenu() {
     card.querySelector('p').textContent = g.description;
     card.querySelector('.best').textContent = best ? `Récord: ${best}` : 'Sin récord todavía';
     card.addEventListener('click', () => openGame(g.id, true));
-    grid.appendChild(card);
+    const rank = document.createElement('button');
+    rank.className = 'pill-btn rank-btn';
+    rank.textContent = '🏆 Ranking';
+    rank.setAttribute('aria-label', `Ranking de ${g.title}`);
+    rank.addEventListener('click', () => openRanking(g));
+    tile.append(card, rank);
+    grid.appendChild(tile);
   }
   app.appendChild(menu);
 }
@@ -96,6 +108,7 @@ window.addEventListener('popstate', (e) => {
 const initial = location.hash.slice(1);
 history.replaceState(null, '', location.pathname + location.search);
 renderMenu();
+initAccount();
 if (initial && games.some((g) => g.id === initial)) openGame(initial, true);
 
 // Permite instalar la app y jugar sin conexión.
