@@ -303,34 +303,155 @@ function drawKart(g, x, y, s, k, rel, t) {
   }
 }
 
+// El casco del dibujo original se borra y se pinta encima uno propio que gira con el volante.
+const HELMET = { x: 96, y: 40, r: 38, cut: 58 }; // en píxeles del fotograma
+let BODY = null; // la hoja sin cascos
+const HELMET_RGB = [];
+function prepareBody() {
+  if (BODY || !ready(SHEET)) return BODY;
+  const c = document.createElement('canvas');
+  c.width = SHEET.naturalWidth;
+  c.height = SHEET.naturalHeight;
+  const g = c.getContext('2d');
+  g.drawImage(SHEET, 0, 0);
+  for (let f = 0; f * FRAME_W < c.width; f++) {
+    const d = g.getImageData(f * FRAME_W + HELMET.x - 20, HELMET.y - 7, 1, 1).data;
+    HELMET_RGB[f] = [d[0], d[1], d[2]];
+    g.clearRect(f * FRAME_W, 0, FRAME_W, HELMET.cut);
+  }
+  BODY = c;
+  return BODY;
+}
+
+const shade = ([r, g, b], k) => `rgb(${Math.round(r * k)},${Math.round(g * k)},${Math.round(b * k)})`;
+
+/** Casco visto desde detrás. yaw > 0: el piloto mira a su derecha (asoma la visera por la derecha). */
+function drawHelmet(g, cx, cy, R, rgb, yaw, tilt) {
+  const sy = Math.sin(yaw), cyw = Math.cos(yaw);
+  g.save();
+  g.translate(cx, cy);
+  g.rotate(tilt);
+  // Cuello y hombros oscuros
+  g.fillStyle = '#14122b';
+  g.beginPath();
+  g.ellipse(0, R * 0.95, R * 0.62, R * 0.32, 0, 0, Math.PI * 2);
+  g.fill();
+  g.beginPath();
+  g.arc(0, 0, R, 0, Math.PI * 2);
+  g.fillStyle = shade(rgb, 1);
+  g.fill();
+  g.save();
+  g.clip();
+  // Sombra en la parte baja
+  g.fillStyle = shade(rgb, 0.78);
+  g.beginPath();
+  g.ellipse(0, R * 0.95, R * 1.2, R * 0.55, 0, 0, Math.PI * 2);
+  g.fill();
+  // Franja de carreras por la nuca: se desplaza al girar la cabeza
+  g.fillStyle = 'rgba(255,255,255,0.92)';
+  g.beginPath();
+  g.ellipse(-sy * R * 0.85, -R * 0.05, Math.max(0.5, R * 0.17 * cyw), R * 1.1, 0, 0, Math.PI * 2);
+  g.fill();
+  // Visera: aparece por el lado hacia el que mira
+  const vs = Math.abs(sy);
+  if (vs > 0.12) {
+    const vx = Math.sign(sy) * R * (1.05 - 0.5 * vs);
+    g.fillStyle = '#1b2a4a';
+    g.beginPath();
+    g.ellipse(vx, R * 0.08, R * 0.95 * vs, R * 0.42, 0, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = 'rgba(140,200,255,0.55)';
+    g.beginPath();
+    g.ellipse(vx + Math.sign(sy) * R * 0.1 * vs, -R * 0.06, R * 0.35 * vs, R * 0.09, -0.3 * Math.sign(sy), 0, Math.PI * 2);
+    g.fill();
+  }
+  // Brillo
+  g.fillStyle = 'rgba(255,255,255,0.45)';
+  g.beginPath();
+  g.ellipse(-R * 0.38 - sy * R * 0.15, -R * 0.52, R * 0.26, R * 0.14, -0.5, 0, Math.PI * 2);
+  g.fill();
+  g.restore();
+  g.lineWidth = Math.max(1, R * 0.11);
+  g.strokeStyle = '#14122b';
+  g.beginPath();
+  g.arc(0, 0, R, 0, Math.PI * 2);
+  g.stroke();
+  g.restore();
+}
+
 function drawKartSprite(g, x, y, s, k, rel, t) {
   const w = 25 * s, h = (w * FRAME_H) / FRAME_W;
   if (w < 1.5) return;
   const side = Math.sin(rel), back = Math.cos(rel);
+  // Giro suavizado: en derrape se mantiene girado hacia el lado del derrape.
+  const want = k.driftDir ? k.driftDir : k.steer ?? 0;
+  k.visSteer = (k.visSteer ?? 0) + (want - (k.visSteer ?? 0)) * 0.18;
+  const vs = k.visSteer;
+  const moving = k.speed > 30;
+
   g.fillStyle = 'rgba(0,0,0,0.35)';
   g.beginPath();
-  g.ellipse(x, y, w * 0.55, w * 0.13, 0, 0, Math.PI * 2);
+  g.ellipse(x + vs * w * 0.05, y, w * 0.55, w * 0.13, 0, 0, Math.PI * 2);
   g.fill();
-  // Una sola vista trasera: se estrecha y se inclina un poco según el ángulo para sugerir el giro.
-  const bounce = k.speed > 40 ? Math.sin(t * 38 + k.id) * 0.25 * s : 0;
-  g.save();
-  g.translate(x, y + h * 0.04 + bounce);
-  g.transform(back < 0 ? -1 : 1, 0, side * 0.22, 1, 0, 0);
-  g.scale(0.82 + 0.18 * Math.abs(back), 1);
+
+  // Traqueteo: vibra con la velocidad y mucho más fuera de la pista
+  let bounce = moving ? Math.sin(t * 38 + k.id) * 0.3 * s * Math.min(1, k.speed / 300) : 0;
+  let jx = 0;
+  if (k.offroad && moving) {
+    bounce += (Math.random() - 0.5) * 2.2 * s;
+    jx = (Math.random() - 0.5) * 1.5 * s;
+  }
+  const flip = back < 0 ? -1 : 1;
   const frame = FRAME_OF_KART[k.id % FRAME_OF_KART.length];
-  g.drawImage(SHEET, frame * FRAME_W, 0, FRAME_W, FRAME_H, -w / 2, -h, w, h);
+  const body = prepareBody();
+  g.save();
+  g.translate(x + jx + vs * w * 0.06, y + h * 0.04 + bounce);
+  // Balanceo hacia fuera de la curva y perspectiva según el ángulo respecto a la cámara
+  g.rotate(-vs * 0.07 + (k.drift > 0 ? -k.driftDir * 0.05 : 0));
+  g.transform(flip, 0, side * 0.22 + vs * 0.08, 1, 0, 0);
+  g.scale(0.82 + 0.18 * Math.abs(back), 1);
+  if (body) {
+    g.drawImage(body, frame * FRAME_W, 0, FRAME_W, FRAME_H, -w / 2, -h, w, h);
+    // Ruedas traseras girando: rayas que bajan por los neumáticos
+    if (moving && w > 14) {
+      const ph = (t * k.speed * 0.02) % 1;
+      g.fillStyle = 'rgba(255,255,255,0.16)';
+      for (const tx of [0.02, 0.85]) {
+        for (let i = 0; i < 3; i++) {
+          const ty = 0.64 + (((ph + i / 3) % 1) * 0.3);
+          g.fillRect(-w / 2 + w * tx, -h + h * ty, w * 0.13, Math.max(1, h * 0.025));
+        }
+      }
+    }
+    const kx = FRAME_W / w, ky = FRAME_H / h;
+    const yaw = clamp(vs * 1.15 + side * 0.9 * flip, -1.35, 1.35);
+    drawHelmet(g, -w / 2 + HELMET.x / kx, -h + HELMET.y / ky + (moving ? Math.sin(t * 19 + k.id) * 0.15 * s : 0), HELMET.r / kx, HELMET_RGB[frame] ?? [255, 207, 63], yaw * flip, vs * 0.22);
+  } else g.drawImage(SHEET, frame * FRAME_W, 0, FRAME_W, FRAME_H, -w / 2, -h, w, h);
   g.restore();
+
+  // Humo de los escapes al acelerar
+  if (moving && back > 0 && w > 10) {
+    for (let i = 0; i < 3; i++) {
+      const p = (t * 2.2 + i / 3 + k.id * 0.37) % 1;
+      g.fillStyle = `rgba(210,210,225,${0.35 * (1 - p)})`;
+      for (const dx of [-0.09, 0.09]) {
+        g.beginPath();
+        g.arc(x + w * dx + vs * w * 0.06 - vs * p * w * 0.15, y - h * 0.3 + p * h * 0.35, w * (0.025 + p * 0.07), 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+  }
   // Llama del turbo (sale de los escapes)
   if (k.boost > 0 && back > 0) {
     const f = 0.7 + Math.sin(t * 50) * 0.3;
     for (const dx of [-0.09, 0.09]) {
       g.fillStyle = '#ff9f43';
       g.beginPath();
-      g.ellipse(x + w * dx, y - h * 0.3, w * 0.06, h * 0.12 * f + h * 0.05, 0, 0, Math.PI * 2);
+      g.ellipse(x + w * dx + vs * w * 0.06, y - h * 0.3, w * 0.06, h * 0.12 * f + h * 0.05, 0, 0, Math.PI * 2);
       g.fill();
       g.fillStyle = '#ffe08a';
       g.beginPath();
-      g.ellipse(x + w * dx, y - h * 0.3, w * 0.03, h * 0.07 * f + h * 0.03, 0, 0, Math.PI * 2);
+      g.ellipse(x + w * dx + vs * w * 0.06, y - h * 0.3, w * 0.03, h * 0.07 * f + h * 0.03, 0, 0, Math.PI * 2);
       g.fill();
     }
   }

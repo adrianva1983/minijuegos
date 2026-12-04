@@ -309,6 +309,16 @@ test('holding a turn at speed charges a drift; releasing gives a mini-turbo', ()
   assert.ok(race.events.some((e) => e.type === 'miniTurbo'));
 });
 
+test('each kart remembers how much it is steering (for the drawing)', () => {
+  const race = createRace({ trackIndex: 0, seed: 1 });
+  race.phase = 'race';
+  const k = race.karts[0];
+  stepRace(race, { 0: { steer: -0.6, throttle: 1 } }, 1 / 60);
+  assert.equal(k.steer, -0.6);
+  stepRace(race, { 0: { steer: 3, throttle: 1 } }, 1 / 60);
+  assert.equal(k.steer, 1);
+});
+
 test('karts bump each other instead of overlapping', () => {
   const race = createRace({ trackIndex: 0, seed: 1 });
   race.phase = 'race';

@@ -118,7 +118,7 @@ export function createRace({ trackIndex = 0, seed = 1, laps = LAPS } = {}) {
       x: p.x, y: p.y, angle: track.ang[idx], speed: 0,
       idx, lateral: (slot % 2 ? -1 : 1) * hw * 0.4, lapsDone: -1, half: true, progress: -track.n + idx,
       finished: false, finishTime: 0, place: 0,
-      offroad: false, item: null, itemRoll: 0, boost: 0, drift: 0, driftDir: 0, spin: 0, coins: 0, padCd: 0, crashCd: 0, inMud: false,
+      offroad: false, steer: 0, item: null, itemRoll: 0, boost: 0, drift: 0, driftDir: 0, spin: 0, coins: 0, padCd: 0, crashCd: 0, inMud: false,
       skill: id === 0 ? 1 : 0.86 + rng() * 0.1, lane: (rng() - 0.5) * 0.9, itemAt: null,
     };
   });
@@ -191,6 +191,7 @@ function useItem(race, k) {
 function drive(race, k, inp, dt) {
   const { track } = race;
   if (k.spin > 0) {
+    k.steer = 0;
     k.spin = Math.max(0, k.spin - dt);
     k.speed *= Math.pow(0.12, dt);
   } else {
@@ -210,6 +211,7 @@ function drive(race, k, inp, dt) {
 
     // Derrape: girar a tope a buena velocidad carga chispas; al soltar, miniturbo.
     const steer = clamp(inp.steer ?? 0, -1, 1);
+    k.steer = steer; // para el dibujo: postura del kart y cabeza del piloto
     const dir = Math.sign(steer);
     if (Math.abs(steer) > 0.7 && k.speed > MAX_SPEED * 0.6 && (k.driftDir === 0 || dir === k.driftDir)) {
       k.driftDir = dir;
