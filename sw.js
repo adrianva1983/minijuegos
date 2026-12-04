@@ -1,7 +1,7 @@
 // Service worker: guarda la app para que funcione sin conexión.
 // Estrategia: red primero (para recibir actualizaciones) con respaldo en caché si no hay red o tarda > 3 s.
 // Al cambiar ficheros, sube CACHE para forzar la recarga de la caché.
-const CACHE = 'mj-v2';
+const CACHE = 'mj-v3';
 const ASSETS = [
   './',
   'index.html',
@@ -12,6 +12,7 @@ const ASSETS = [
   'icons/icon-512.png',
   'icons/icon-maskable-512.png',
   'icons/icon.svg',
+  'src/firebase-config.js',
   'src/main.js',
   'src/core/audio.js',
   'src/core/canvas.js',
@@ -19,6 +20,7 @@ const ASSETS = [
   'src/core/input.js',
   'src/core/loop.js',
   'src/core/math.js',
+  'src/core/ranking-logic.js',
   'src/core/storage.js',
   'src/core/ui.js',
   'src/games/registry.js',

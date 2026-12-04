@@ -62,3 +62,29 @@ test('storage survives a throwing store', () => {
   assert.equal(getBest('x', bad), 0);
   assert.equal(saveBest('x', 1, bad), false);
 });
+
+import { onScore, allBests } from '../src/core/storage.js';
+
+test('saveBest notifies score listeners on every call', () => {
+  const s = fakeStore();
+  const got = [];
+  const off = onScore((id, score) => got.push([id, score]));
+  saveBest('snake', 12.9, s);
+  saveBest('snake', 3, s); // no es récord, pero también avisa
+  off();
+  saveBest('snake', 50, s);
+  assert.deepEqual(got, [['snake', 12], ['snake', 3]]);
+});
+
+test('a throwing listener does not break saveBest', () => {
+  const s = fakeStore();
+  const off = onScore(() => { throw new Error('boom'); });
+  assert.equal(saveBest('bricks', 7, s), true);
+  off();
+});
+
+test('allBests returns the four games', () => {
+  const s = fakeStore();
+  saveBest('snake', 12, s);
+  assert.deepEqual(allBests(s), { snake: 12, bricks: 0, runner: 0, memory: 0 });
+});
