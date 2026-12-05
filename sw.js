@@ -52,6 +52,7 @@ const ASSETS = [
   'src/games/kart/tracks.js',
   'src/games/kart/render.js',
   'src/games/kart/track-geo.js',
+  'src/games/kart/kart-model.js',
   'src/games/kart/net.js',
   'src/games/kart/ghost.js',
   'src/games/kart/room.js',
