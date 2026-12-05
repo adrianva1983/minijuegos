@@ -1,6 +1,6 @@
 // Salas online de Derrape Total sobre Firebase Realtime Database.
 // Estructura de kart/{CÓDIGO} (reglas en database.rules.json):
-//   meta     { host, state: 'lobby' | 'racing', track, seed, startAt, race, at }  (solo el anfitrión)
+//   meta     { host, state: 'lobby' | 'racing', track, diff, seed, startAt, race, at }  (solo el anfitrión)
 //   slots/n  uid de quien ocupa el kart n (0 = anfitrión)
 //   players/{uid} { name, slot }
 //   karts/n  estado del kart n (net.js: packKart), 10 veces por segundo; los de la máquina los manda el anfitrión
@@ -63,10 +63,14 @@ function makeRoom(c, code, slot, isHost) {
       return ref.key;
     },
     removeFx(id) { D.remove(r(`fx/${id}`)).catch(() => {}); },
+    /** Solo el anfitrión: cambia la dificultad de la máquina (los demás la ven en la sala). */
+    setDiff(diff) {
+      return D.update(r(), { 'meta/diff': diff, 'meta/at': D.serverTimestamp() }).catch(() => {});
+    },
     /** Solo el anfitrión: empieza una carrera para todos dentro de 4 s. */
-    startRace({ track, seed, race }) {
+    startRace({ track, seed, race, diff = 'normal' }) {
       return D.update(r(), {
-        'meta/state': 'racing', 'meta/track': track, 'meta/seed': seed, 'meta/race': race,
+        'meta/state': 'racing', 'meta/track': track, 'meta/diff': diff, 'meta/seed': seed, 'meta/race': race,
         'meta/startAt': c.serverNow() + 4000, 'meta/at': D.serverTimestamp(), karts: null, fx: null,
       });
     },

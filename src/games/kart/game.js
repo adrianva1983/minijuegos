@@ -893,7 +893,7 @@ export default {
     }
 
     function enterRoom(room) {
-      net = { room, players: {}, meta: null, raceNo: 0, humans: new Set(), bufs: new Map(), sendT: 0, lobby: null, closeOverlay: null, track: 0, waited: false };
+      net = { room, players: {}, meta: null, raceNo: 0, humans: new Set(), bufs: new Map(), sendT: 0, lobby: null, closeOverlay: null, track: 0, diff: difficulty, waited: false };
       const mine = net;
       room.onPlayers((p) => { if (net === mine) playersChanged(p); });
       room.onMeta((m) => { if (net === mine) metaChanged(m); });
@@ -915,6 +915,12 @@ export default {
         room: net.room,
         track: net.track,
         onTrack: (t) => { net.track = t; },
+        difficulties: DIFFICULTIES,
+        difficulty: net.diff,
+        onDifficulty: (d) => {
+          net.diff = d;
+          net.room.setDiff(d);
+        },
         onStart: (t) => hostStart(t),
         onLeave: leaveRoom,
       });
@@ -923,7 +929,7 @@ export default {
 
     function hostStart(track) {
       net.track = track;
-      net.room.startRace({ track, seed: Math.floor(Math.random() * 2 ** 31), race: (net.meta?.race ?? 0) + 1 })
+      net.room.startRace({ track, diff: net.diff, seed: Math.floor(Math.random() * 2 ** 31), race: (net.meta?.race ?? 0) + 1 })
         .catch(() => toasts.show('Sin conexión', '#ff8a99', 2));
     }
 
@@ -954,6 +960,7 @@ export default {
       const first = !net.meta;
       net.meta = m;
       net.track = m.track ?? net.track;
+      if (DIFFICULTIES[m.diff]) net.diff = m.diff;
       // Quien entra con una carrera ya en marcha espera a la siguiente.
       if (first && m.state === 'racing' && !net.room.isHost) net.raceNo = m.race;
       if (m.state === 'racing' && m.race > net.raceNo) startOnline(m);
@@ -971,11 +978,11 @@ export default {
       net.closeOverlay = null;
       net.humans = new Set(Object.values(net.players).map((p) => Number(p.slot)));
       meId = net.room.slot;
-      race = createRace({ trackIndex: m.track, seed: m.seed, playerId: meId, names: raceNames(net.players), difficulty, items: 'classic' });
+      race = createRace({ trackIndex: m.track, seed: m.seed, playerId: meId, names: raceNames(net.players), difficulty: DIFFICULTIES[m.diff] ? m.diff : 'normal', items: 'classic' });
       // Aquí solo se simulan el kart propio y, en el anfitrión, los de la máquina.
       for (const k of race.karts) if (k.id !== meId && (net.humans.has(k.id) || !net.room.isHost)) race.remote.add(k.id);
       race.countdown = clamp((m.startAt - net.room.serverNow()) / 1000, 0.5, 6);
-      setupRace(m.track, `Online · ${race.track.name}`);
+      setupRace(m.track, `Online · ${race.track.name} · ${race.difficulty.emoji}`);
     }
 
     /** Coloca los karts de los demás donde estaban hace un instante (entre dos paquetes recibidos). */

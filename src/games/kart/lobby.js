@@ -103,7 +103,7 @@ export function showOnlineMenu(root, { name, code = '', onCreate, onJoin, onBack
  * Sala de espera. Se actualiza con update(players, meta).
  * El anfitrión elige circuito y empieza; los demás esperan.
  */
-export function showLobby(root, { room, track, onTrack, onStart, onLeave }) {
+export function showLobby(root, { room, track, onTrack, difficulties, difficulty, onDifficulty, onStart, onLeave }) {
   const c = card(root, `Sala ${room.code}`);
   c.h.classList.add('lobby-title');
   const share = para('Pasa el código a tus amigos: entran en 🌐 Carrera online → Unirme.');
@@ -130,11 +130,23 @@ export function showLobby(root, { room, track, onTrack, onStart, onLeave }) {
   });
   const paintTrack = () => { trackBtn.textContent = `Circuito: ${TRACKS[trackIdx].name} ▸`; };
   paintTrack();
+  // Dificultad de los pilotos de la máquina: la elige el anfitrión.
+  const diffIds = Object.keys(difficulties ?? {});
+  let diffSel = difficulties?.[difficulty] ? difficulty : diffIds[0];
+  const diffLabel = (id) => (difficulties?.[id] ? `${difficulties[id].emoji} ${difficulties[id].name}` : '');
+  const diffBtn = button('', false, () => {
+    diffSel = diffIds[(diffIds.indexOf(diffSel) + 1) % diffIds.length];
+    paintDiff();
+    onDifficulty?.(diffSel);
+  });
+  const paintDiff = () => { diffBtn.textContent = `Máquina: ${diffLabel(diffSel)} ▸`; };
+  paintDiff();
   const start = button('¡Empezar carrera!', true, () => {
     start.disabled = true;
     onStart(trackIdx);
   });
   if (room.isHost) row.append(start, trackBtn);
+  if (room.isHost && diffIds.length) row.append(diffBtn);
   row.append(copy, button('Salir de la sala', !room.isHost, onLeave));
   c.box.append(share, list, info, row);
   (room.isHost ? start : row.querySelector('.btn-primary'))?.focus();
@@ -159,7 +171,8 @@ export function showLobby(root, { room, track, onTrack, onStart, onLeave }) {
         start.disabled = false;
         info.textContent = bySlot.size < 2 ? 'Esperando a que entre alguien… (puedes empezar ya contra la máquina)' : `${bySlot.size} pilotos listos.`;
       } else {
-        info.textContent = meta?.state === 'racing' ? 'Hay una carrera en marcha: entrarás en la siguiente.' : 'Esperando a que el anfitrión empiece…';
+        const d = meta?.diff && difficulties?.[meta.diff] ? ` (máquina en ${diffLabel(meta.diff)})` : '';
+        info.textContent = meta?.state === 'racing' ? `Hay una carrera en marcha${d}: entrarás en la siguiente.` : `Esperando a que el anfitrión empiece…${d}`;
       }
     },
   };
