@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { TRACKS, CUPS } from '../src/games/kart/tracks.js';
 import {
   buildTrack, nearest, createRace, stepRace, standings, CUP_POINTS, raceScore,
-  MAX_SPEED, OFFROAD_SPEED, KART_R, MUD_SPEED, ITEM_ROLL, BLOCK_R, DIFFICULTIES, DIFFICULTY_IDS,
+  MAX_SPEED, OFFROAD_SPEED, KART_R, MUD_SPEED, ITEM_ROLL, BLOCK_R, DIFFICULTIES, DIFFICULTY_IDS, lapClock,
 } from '../src/games/kart/logic.js';
 import { botInput } from '../src/games/kart/bots.js';
 
@@ -378,6 +378,8 @@ test('difficulty changes how fast the computer drivers go, and only them', () =>
     const [lo, hi] = DIFFICULTIES[id].skill;
     for (const k of race.karts.slice(1)) assert.ok(k.skill >= lo && k.skill <= hi, id);
     assert.equal(race.karts[0].skill, 1);
+    assert.equal(race.karts[0].top, 1);
+    for (const k of race.karts.slice(1)) assert.equal(k.top, DIFFICULTIES[id].top);
   }
   // Misma semilla, misma pista y cajas en cualquier dificultad.
   assert.deepEqual(createRace({ seed: 9, difficulty: 'easy' }).boxes, createRace({ seed: 9, difficulty: 'hard' }).boxes);
@@ -419,4 +421,48 @@ test('bots finish every circuit on every level', () => {
       assert.ok(race.karts.every((k) => k.finished), `${id} ${TRACKS[ti].name}: ${race.karts.filter((k) => k.finished).length}/6`);
     }
   }
+});
+
+test('on hard the best computer driver beats a clean autopilot lap after lap', () => {
+  // El piloto automático (misma IA, velocidad del jugador, sin turbos de derrape a propósito) no debe ganar en Difícil.
+  let beaten = 0;
+  for (let ti = 0; ti < TRACKS.length; ti++) {
+    const race = createRace({ trackIndex: ti, seed: 1234 + ti, difficulty: 'hard' });
+    let s = 0;
+    while (!race.karts.every((k) => k.finished) && s < 300) {
+      const inputs = {};
+      for (const k of race.karts) inputs[k.id] = botInput(race, k);
+      stepRace(race, inputs, 1 / 30);
+      s += 1 / 30;
+    }
+    const best = Math.min(...race.karts.slice(1).map((k) => k.finishTime));
+    if (best < race.karts[0].finishTime * 0.95) beaten++;
+  }
+  assert.ok(beaten >= TRACKS.length - 1, `solo en ${beaten}/${TRACKS.length} circuitos`);
+});
+
+test('each lap time is recorded and they add up to the finish time', () => {
+  const race = createRace({ trackIndex: 0, seed: 3 });
+  let s = 0;
+  const laps = [];
+  while (!race.karts[0].finished && s < 300) {
+    const inputs = {};
+    for (const k of race.karts) inputs[k.id] = botInput(race, k);
+    stepRace(race, inputs, 1 / 30);
+    for (const e of race.events) if (e.type === 'lap' && e.id === 0) laps.push(e.time);
+    s += 1 / 30;
+  }
+  const me = race.karts[0];
+  assert.equal(me.lapTimes.length, race.laps);
+  assert.deepEqual(me.lapTimes, laps);
+  for (const t of me.lapTimes) assert.ok(t > 5, String(t));
+  const sum = me.lapTimes.reduce((a, b) => a + b, 0);
+  assert.ok(Math.abs(sum - me.finishTime) < 1e-6, `${sum} vs ${me.finishTime}`);
+});
+
+test('lap clock reads minutes, seconds and tenths', () => {
+  assert.equal(lapClock(0), '0:00,0');
+  assert.equal(lapClock(9.96), '0:09,9');
+  assert.equal(lapClock(83.46), '1:23,4');
+  assert.equal(lapClock(-2), '0:00,0');
 });

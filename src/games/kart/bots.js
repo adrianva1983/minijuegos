@@ -41,7 +41,7 @@ export function botInput(race, k) {
   // Velocidad objetivo: su habilidad, menos en curvas cerradas; algo de «goma» respecto al jugador.
   let curve = 0;
   for (let s = 0; s < 32; s += 2) curve = Math.max(curve, Math.abs(t.curv[(k.idx + s) % N]));
-  let target = MAX_SPEED * k.skill * (1 - clamp(curve * 55, 0, 0.45));
+  let target = MAX_SPEED * k.skill * (1 - clamp(curve * 55, 0, level.corner ?? 0.45));
   const player = race.karts.find((q) => q.isPlayer);
   if (player && !k.isPlayer) {
     const gap = player.progress - k.progress; // > 0: el jugador va por delante

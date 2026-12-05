@@ -1,4 +1,4 @@
-import { createRace, stepRace, standings, raceScore, nearest, CUP_POINTS, MAX_SPEED, LAPS, KART_NAMES, DIFFICULTIES } from './logic.js';
+import { createRace, stepRace, standings, raceScore, nearest, CUP_POINTS, MAX_SPEED, LAPS, KART_NAMES, DIFFICULTIES, lapClock } from './logic.js';
 import { packKart, unpackKart, pushSnapshot, sampleBuffer, applySnapshot, raceNames, normalizeCode, SEND_EVERY, INTERP_DELAY } from './net.js';
 import { createRoom, joinRoom } from './room.js';
 import { showOnlineMenu, showLobby, showCupMenu } from './lobby.js';
@@ -36,6 +36,55 @@ const loadPrefs = () => {
 };
 const savePrefs = (p) => { try { localStorage.setItem(PREFS_KEY, JSON.stringify(p)); } catch { /* sin almacenamiento */ } };
 const r1 = (v) => Math.round(v * 10) / 10;
+// Mejor vuelta de cada circuito en este dispositivo: { nombre: segundos }
+const LAPS_KEY = 'mj:kart-laps';
+const loadLapRecords = () => {
+  try { return JSON.parse(localStorage.getItem(LAPS_KEY) ?? '{}') ?? {}; } catch { return {}; }
+};
+/** Guarda la vuelta si es la mejor del circuito; devuelve true si es récord. */
+const saveLapRecord = (track, sec) => {
+  const all = loadLapRecords();
+  if (all[track] && all[track] <= sec) return false;
+  all[track] = Math.round(sec * 100) / 100;
+  try { localStorage.setItem(LAPS_KEY, JSON.stringify(all)); } catch { /* sin almacenamiento */ }
+  return true;
+};
+/** Línea de resultados con tus vueltas, la mejor marcada con ★. */
+const lapsLine = (k) => {
+  if (!k.lapTimes?.length) return '';
+  const best = Math.min(...k.lapTimes);
+  return '\n⏱ ' + k.lapTimes.map((v) => (v === best && k.lapTimes.length > 1 ? `★${lapClock(v)}` : lapClock(v))).join(' · ');
+};
+
+/** Cronómetro de vueltas, arriba a la izquierda: vuelta en curso y las ya hechas (★ la mejor). */
+function drawLapTimes(ctx, k, now, x, y, record) {
+  const done = k.lapTimes;
+  const best = done.length ? Math.min(...done) : 0;
+  ctx.save();
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(20,18,43,0.85)';
+  const line = (txt, size, color, yy) => {
+    ctx.font = `800 ${size}px system-ui, sans-serif`;
+    ctx.lineWidth = Math.max(3, size / 5);
+    ctx.strokeText(txt, x, yy);
+    ctx.fillStyle = color;
+    ctx.fillText(txt, x, yy);
+  };
+  let yy = y;
+  if (!k.finished) {
+    line(`⏱ ${lapClock(now - k.lapStart)}`, 26, '#f4f1ff', yy);
+    yy += 33;
+  }
+  done.forEach((v, i) => {
+    const isBest = v === best && done.length > 1;
+    line(`V${i + 1}  ${lapClock(v)}${isBest ? ' ★' : ''}`, 18, isBest ? '#ffcf3f' : '#d8d3f5', yy);
+    yy += 23;
+  });
+  if (record) line(`Récord ${lapClock(record)}`, 15, '#9be7ff', yy + 2);
+  ctx.restore();
+}
 
 // Polvo al salirse de la pista y salpicaduras en el barro, según el tema del circuito
 const DUST = { meadow: ['#7cb342', '#8a6440'], desert: ['#e9c46a', '#e9c46a'], neon: ['#38f9d7', '#38f9d7'], snow: ['#ffffff', '#cfe6ff'], beach: ['#f6dfa4', '#fff3d1'], volcano: ['#6b5a55', '#ff7a2f'] };
@@ -198,6 +247,7 @@ export default {
     let difficulty = prefs.difficulty;
     let race = null, renderer = null;
     let state = 'intro'; // intro | racing | results
+    let lapRecord = null;
     let t = 0, finishTimer = 0, steerKey = 0, useQueued = false, flash = 0, flashColor = '92,184,255';
     let goTimer = 0, shownKmh = 0, wasOff = false;
     let meId = 0; // kart que maneja este dispositivo
@@ -238,6 +288,7 @@ export default {
       ui.clear();
       finishTimer = 0;
       goTimer = 0;
+      lapRecord = loadLapRecords()[race.track.name] ?? null;
       shownKmh = 0;
       wasOff = false;
       state = 'racing';
@@ -294,9 +345,18 @@ export default {
           if (e.id === meId) { sfx('spin'); vibrate(60); shake.add(6); }
         } else if (e.type === 'boom') burstAt(e.x, e.y, { count: 18, color: '#ff5c7a', speed: 90, life: 0.5 });
         else if (e.type === 'bump' && (e.a === meId || e.b === meId)) sfx('bump', 0.25);
-        else if (e.type === 'lap' && e.id === meId && e.lap < race.laps) {
-          sfx('lap');
-          toasts.show(e.lap === race.laps - 1 ? '¡Última vuelta!' : `Vuelta ${e.lap + 1}`, '#ffcf3f', 1.8);
+        else if (e.type === 'lap' && e.id === meId) {
+          const had = lapRecord;
+          if (saveLapRecord(race.track.name, e.time)) {
+            lapRecord = e.time;
+            // La primera vuelta que das en un circuito no es «récord»: no había nada que batir.
+            if (had) toasts.show(`🏁 ¡Récord de vuelta! ${lapClock(e.time)}`, '#4be3c1', 2.2);
+          }
+          if (e.lap < race.laps) {
+            sfx('lap');
+            const next = e.lap === race.laps - 1 ? '¡Última vuelta!' : `Vuelta ${e.lap + 1}`;
+            toasts.show(`${next} · ${lapClock(e.time)}`, '#ffcf3f', 1.8);
+          }
         } else if (e.type === 'finish' && e.id === meId) {
           sfx(e.place <= 3 ? 'win' : 'lose');
           toasts.show(`¡Meta! ${ordinal(e.place)}`, '#4be3c1', 3);
@@ -323,7 +383,7 @@ export default {
       if (raceIdx < CUPS[cupIdx].tracks.length - 1) {
         showOverlay(root, {
           title: `${ordinal(place)} en ${race.track.name}`,
-          text: `${lines.join('\n')}\n+${pts} puntos (${me.coins} 🪙) · Total: ${cup.score}`,
+          text: `${lines.join('\n')}${lapsLine(me)}\n+${pts} puntos (${me.coins} 🪙) · Total: ${cup.score}`,
           buttons: [
             { label: 'Siguiente carrera', onClick: () => startRace(raceIdx + 1) },
             { label: 'Volver al menú', onClick: exit },
@@ -340,7 +400,7 @@ export default {
       sfx(cupPlace === 1 ? 'win' : 'lose');
       showOverlay(root, {
         title: cupPlace === 1 ? `🏆 ¡${CUPS[cupIdx].name} ganada!` : `${CUPS[cupIdx].name}: ${ordinal(cupPlace)} puesto`,
-        text: ranking.slice(0, 3).map((r, i) => `${MEDAL[i]} ${r.id === 0 ? 'Tú' : r.name} · ${r.pts} pts`).join('\n') +
+        text: `${race.track.name}: ${ordinal(place)}${lapsLine(me)}\n\n` + ranking.slice(0, 3).map((r, i) => `${MEDAL[i]} ${r.id === 0 ? 'Tú' : r.name} · ${r.pts} pts`).join('\n') +
           `\nPuntos de la copa: ${final}` + (level.scoreMul === 1 ? '' : ` (${cup.score} ×${String(level.scoreMul).replace('.', ',')}, ${level.name})`) +
           (record ? '\n¡Nuevo récord!' : `\nRécord: ${getBest('kart')}`),
         buttons: [
@@ -467,6 +527,7 @@ export default {
         ctx.fillText(txt, 18, h - 22);
         ctx.restore();
       }
+      if (race.phase === 'race') drawLapTimes(ctx, me, race.time, 16, 70, lapRecord);
       ui.draw(ctx);
       const mm = Math.min(150, Math.min(w, h) * 0.3);
       drawMinimap(ctx, race, w - mm - 14, 64, mm);
@@ -680,7 +741,7 @@ export default {
       const host = net.room.isHost;
       net.closeOverlay = showOverlay(root, {
         title: `${ordinal(place)} en ${race.track.name}`,
-        text: lines.join('\n') + (host ? '' : '\nEsperando a que el anfitrión empiece otra…'),
+        text: lines.join('\n') + lapsLine(race.karts[meId]) + (host ? '' : '\nEsperando a que el anfitrión empiece otra…'),
         buttons: host
           ? [
             { label: 'Otra carrera', onClick: () => hostStart((net.track + 1) % TRACKS.length) },

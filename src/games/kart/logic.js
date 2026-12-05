@@ -30,13 +30,15 @@ export const MUD_SPEED = 135;
 
 /**
  * Niveles de dificultad (solo cambian a los pilotos de la máquina):
- * skill: su velocidad respecto a la máxima; catchUp / slowLead: «goma» cuando van detrás o delante del jugador;
+ * skill: su velocidad respecto a la máxima; top: tope de velocidad de sus karts (×MAX_SPEED; el tuyo es 1,
+ * pero tú ganas turbos derrapando); corner: cuánto frenan como mucho en las curvas;
+ * catchUp / slowLead: «goma» cuando van detrás o delante del jugador;
  * itemDelay: segundos que tardan en usar un objeto; scoreMul: multiplica los puntos de la copa (ranking).
  */
 export const DIFFICULTIES = {
-  easy: { name: 'Fácil', emoji: '🟢', skill: [0.74, 0.82], catchUp: 1, slowLead: 0.88, itemDelay: [3, 7], scoreMul: 0.6 },
-  normal: { name: 'Normal', emoji: '🟡', skill: [0.86, 0.96], catchUp: 1.06, slowLead: 0.94, itemDelay: [1, 4], scoreMul: 1 },
-  hard: { name: 'Difícil', emoji: '🔴', skill: [0.95, 1.02], catchUp: 1.1, slowLead: 1, itemDelay: [0.4, 1.6], scoreMul: 1.5 },
+  easy: { name: 'Fácil', emoji: '🟢', skill: [0.74, 0.82], top: 1, corner: 0.45, catchUp: 1, slowLead: 0.88, itemDelay: [3, 7], scoreMul: 0.6 },
+  normal: { name: 'Normal', emoji: '🟡', skill: [0.88, 0.97], top: 1.04, corner: 0.42, catchUp: 1.06, slowLead: 0.94, itemDelay: [1, 4], scoreMul: 1 },
+  hard: { name: 'Difícil', emoji: '🔴', skill: [1.04, 1.1], top: 1.16, corner: 0.3, catchUp: 1.12, slowLead: 1, itemDelay: [0.3, 1.2], scoreMul: 1.5 },
 };
 export const DIFFICULTY_IDS = Object.keys(DIFFICULTIES);
 
@@ -138,9 +140,9 @@ export function createRace({ trackIndex = 0, seed = 1, laps = LAPS, playerId = 0
       id, name, color: KART_COLORS[id], isPlayer: id === playerId,
       x: p.x, y: p.y, angle: track.ang[idx], speed: 0,
       idx, lateral: (slot % 2 ? -1 : 1) * hw * 0.4, lapsDone: -1, half: true, progress: -track.n + idx,
-      finished: false, finishTime: 0, place: 0,
+      finished: false, finishTime: 0, place: 0, lapTimes: [], lapStart: 0,
       offroad: false, steer: 0, item: null, itemRoll: 0, boost: 0, drift: 0, driftDir: 0, spin: 0, coins: 0, padCd: 0, crashCd: 0, inMud: false,
-      skill: id === playerId ? 1 : skill, lane, itemAt: null,
+      skill: id === playerId ? 1 : skill, top: id === playerId ? 1 : level.top, lane, itemAt: null,
     };
   });
   const boxes = [];
@@ -183,6 +185,13 @@ export function standings(race) {
 
 export const raceScore = (place, coins) => CUP_POINTS[place - 1] * 100 + coins * 10;
 
+/** 83.46 -> «1:23,4» */
+export const lapClock = (sec) => {
+  const tenths = Math.floor(Math.max(0, sec) * 10);
+  const m = Math.floor(tenths / 600), rest = tenths - m * 600;
+  return `${m}:${String(Math.floor(rest / 10)).padStart(2, '0')},${rest % 10}`;
+};
+
 function spinOut(race, k) {
   k.spin = SPIN_TIME;
   k.drift = 0;
@@ -222,9 +231,10 @@ function drive(race, k, inp, dt) {
   } else {
     const onRoad = Math.abs(k.lateral) <= track.halfWidth + 6;
     k.offroad = !onRoad;
-    let top = !onRoad ? OFFROAD_SPEED : k.inMud ? MUD_SPEED : MAX_SPEED;
+    const max = MAX_SPEED * (k.top ?? 1);
+    let top = !onRoad ? OFFROAD_SPEED : k.inMud ? MUD_SPEED : max;
     if (k.boost > 0) {
-      top = onRoad && !k.inMud ? MAX_SPEED * BOOST_MUL : top * 1.6;
+      top = onRoad && !k.inMud ? Math.max(max, MAX_SPEED * BOOST_MUL) : top * 1.6;
       k.boost = Math.max(0, k.boost - dt);
     }
     const throttle = clamp(inp.throttle ?? 0, -1, 1);
@@ -273,7 +283,13 @@ function updateProgress(race, k) {
     if (k.half) {
       k.lapsDone++;
       k.half = false;
-      if (k.lapsDone >= 1 && !k.finished) race.events.push({ type: 'lap', id: k.id, lap: k.lapsDone });
+      if (k.lapsDone >= 1 && !k.finished) {
+        // Tiempo de la vuelta: la primera cuenta desde la salida.
+        const time = race.time - k.lapStart;
+        k.lapTimes.push(time);
+        k.lapStart = race.time;
+        race.events.push({ type: 'lap', id: k.id, lap: k.lapsDone, time });
+      }
       if (k.lapsDone >= race.laps && !k.finished) {
         k.finished = true;
         k.finishTime = race.time;
