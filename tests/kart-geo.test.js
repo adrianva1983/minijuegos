@@ -118,6 +118,14 @@ test('on tracks with levels the ground never covers a road and climbs gently awa
         assert.ok(g.h <= groundAt(t, i, lat) + 0.01, `${def.name} ${i}: ground ${g.h.toFixed(1)} over road ${groundAt(t, i, lat).toFixed(1)}`);
       }
     }
+    // Con un punto de cada tres (para ir más rápido) sale casi lo mismo.
+    for (let i = 0; i < t.n; i += 11) {
+      const p = t.pts[i], d = t.dirs[i];
+      for (const off of [0, 120, 300]) {
+        const x = p.x - d.y * off, y = p.y + d.x * off;
+        assert.ok(Math.abs(layeredTerrain(t, x, y, 0.35, 3).h - layeredTerrain(t, x, y).h) < 6);
+      }
+    }
     // Sin paredes: entre dos puntos a 36 de distancia, el suelo cambia como mucho 36 · 0,35 (más el peralte).
     const b = t.bounds;
     for (let y = b.minY; y < b.maxY; y += 97) for (let x = b.minX; x < b.maxX; x += 97) {

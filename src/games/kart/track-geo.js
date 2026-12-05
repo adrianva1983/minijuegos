@@ -66,21 +66,46 @@ export function rampLift(track, i, lateral) {
  * suelo sube como mucho `rise` por unidad de distancia, y se queda con la más baja: nunca tapa una
  * carretera, bajo un puente sigue a la de abajo y no hay paredes (los tramos altos van sobre pilares).
  * Devuelve { h, i, lateral, beyond }: punto de la pista más cercano, a qué distancia lateral, y cuánto
- * queda fuera de su borde.
+ * queda fuera de su borde. step > 1 mira solo uno de cada `step` puntos (más rápido, casi igual).
  */
-export function layeredTerrain(track, x, y, rise = 0.35) {
-  const { pts, dirs, n, halfWidth } = track;
-  const edge = halfWidth + 8;
-  let h = Infinity, nd = Infinity, ni = 0, nlat = 0;
-  for (let k = 0; k < n; k++) {
-    const p = pts[k], dx = x - p.x, dy = y - p.y;
-    const d = Math.sqrt(dx * dx + dy * dy);
-    const lat = dirs[k].x * dy - dirs[k].y * dx;
-    const g = groundAt(track, k, Math.max(-edge, Math.min(edge, lat))) + rise * Math.max(0, d - edge);
-    if (g < h) h = g;
-    if (d < nd) { nd = d; ni = k; nlat = lat; }
+// Por pista: x, y, altura, dirección y seno del peralte de cada punto en arrays planos (el terreno los recorre mucho).
+const flat = new WeakMap();
+function flatPoints(track) {
+  let f = flat.get(track);
+  if (!f) {
+    const n = track.n;
+    f = { X: new Float64Array(n), Y: new Float64Array(n), H: new Float64Array(n), DX: new Float64Array(n), DY: new Float64Array(n), SB: new Float64Array(n) };
+    for (let k = 0; k < n; k++) {
+      f.X[k] = track.pts[k].x; f.Y[k] = track.pts[k].y; f.H[k] = track.pts[k].h;
+      f.DX[k] = track.dirs[k].x; f.DY[k] = track.dirs[k].y; f.SB[k] = Math.sin(track.bank[k]);
+    }
+    flat.set(track, f);
   }
-  return { h, i: ni, lateral: nlat, beyond: Math.max(0, nd - edge) };
+  return f;
+}
+
+export function layeredTerrain(track, x, y, rise = 0.35, step = 1) {
+  const { n, halfWidth } = track;
+  const { X, Y, H, DX, DY, SB } = flatPoints(track);
+  const edge = halfWidth + 8;
+  let h = Infinity, nd2 = Infinity, ni = 0;
+  for (let k = 0; k < n; k += step) {
+    const dx = x - X[k], dy = y - Y[k];
+    const d2 = dx * dx + dy * dy;
+    if (d2 < nd2) { nd2 = d2; ni = k; }
+    // El peralte mueve el borde como mucho edge·|seno|: si ni así baja de h, este punto no cuenta.
+    const reach = H[k] - edge * Math.abs(SB[k]);
+    if (reach >= h) continue;
+    const d = Math.sqrt(d2);
+    if (reach + rise * (d - edge) >= h) continue;
+    let lat = DX[k] * dy - DY[k] * dx;
+    if (lat > edge) lat = edge;
+    else if (lat < -edge) lat = -edge;
+    const g = H[k] - lat * SB[k] + (d > edge ? rise * (d - edge) : 0);
+    if (g < h) h = g;
+  }
+  const dx = x - X[ni], dy = y - Y[ni];
+  return { h, i: ni, lateral: DX[ni] * dy - DY[ni] * dx, beyond: Math.max(0, Math.sqrt(nd2) - edge) };
 }
 
 /** ¿Pasa otro tramo de carretera por debajo del punto i? (Ahí no se pueden poner pilares.) */

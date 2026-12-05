@@ -130,7 +130,8 @@ export function showLobby(root, { room, track, tracks = TRACKS, game = 'kart', t
     paintTrack();
     onTrack?.(trackIdx);
   });
-  const paintTrack = () => { trackBtn.textContent = `Circuito: ${tracks[trackIdx].name} ▸`; };
+  // Sin 3D, quien entra en una sala del juego 3D puede no tener el circuito elegido en su lista (Copa Cometa).
+  const paintTrack = () => { trackBtn.textContent = `Circuito: ${tracks[trackIdx]?.name ?? '—'} ▸`; };
   paintTrack();
   // Dificultad de los pilotos de la máquina: la elige el anfitrión.
   const diffIds = Object.keys(difficulties ?? {});

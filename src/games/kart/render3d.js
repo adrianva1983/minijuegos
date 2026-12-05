@@ -347,7 +347,7 @@ export function createRenderer3d(container) {
         const x = x0 + i * CELL;
         let best = 0, lat = 0, h;
         if (track.layers) {
-          const g = layeredTerrain(track, x, y);
+          const g = layeredTerrain(track, x, y, 0.35, 3);
           lat = g.lateral;
           h = g.h + (HILLS[theme.kind] ?? 60) * hillNoise(x, y) * smooth((g.beyond - 50) / 420);
           if (g.beyond === 0) h -= 3; // bajo la carretera, un poco por debajo
