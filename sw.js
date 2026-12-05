@@ -33,6 +33,7 @@ const ASSETS = [
   'src/games/bricks/logic.js',
   'src/games/memory/game.js',
   'src/games/memory/logic.js',
+  'src/games/memory/level-logic.js',
   'src/games/catch/game.js',
   'src/games/catch/logic.js',
   'src/games/catch/level-logic.js',
