@@ -1,7 +1,8 @@
 import { createRace, stepRace, standings, raceScore, nearest, CUP_POINTS, MAX_SPEED, LAPS, KART_NAMES, DIFFICULTIES, lapClock, raceTime } from './logic.js';
 import { packKart, unpackKart, pushSnapshot, sampleBuffer, applySnapshot, raceNames, normalizeCode, SEND_EVERY, INTERP_DELAY } from './net.js';
 import { createRoom, joinRoom } from './room.js';
-import { showOnlineMenu, showLobby, showCupMenu } from './lobby.js';
+import { showOnlineMenu, showLobby, showCupMenu, showTrackMenu } from './lobby.js';
+import { createRecorder, sampleGhost, lapGap, gapText, validGhost } from './ghost.js';
 import { currentUser } from '../../core/online.js';
 import { botInput } from './bots.js';
 import { createRenderer } from './render.js';
@@ -49,6 +50,16 @@ const saveLapRecord = (track, sec) => {
   try { localStorage.setItem(LAPS_KEY, JSON.stringify(all)); } catch { /* sin almacenamiento */ }
   return true;
 };
+// Contrarreloj: tu mejor carrera en cada circuito, para correr contra ella (fantasma).
+const GHOST_KEY = (track) => `mj:kart-ghost:${track}`;
+const loadGhost = (track) => {
+  try {
+    const g = JSON.parse(localStorage.getItem(GHOST_KEY(track)) ?? 'null');
+    return validGhost(g) ? g : null;
+  } catch { return null; }
+};
+const saveGhost = (track, g) => { try { localStorage.setItem(GHOST_KEY(track), JSON.stringify(g)); } catch { /* sin almacenamiento */ } };
+
 /** Tiempo total de un piloto; «≈» si aún no ha llegado (se calcula a su ritmo). */
 const totalText = (race, k) => {
   const { time, estimated } = raceTime(race, k);
@@ -209,6 +220,12 @@ function drawMinimap(ctx, race, x, y, size) {
   ctx.lineWidth = 2;
   ctx.strokeStyle = 'rgba(255,255,255,0.6)';
   ctx.stroke();
+  if (race.ghost) {
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    ctx.beginPath();
+    ctx.arc(tx(race.ghost.x), ty(race.ghost.y), 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
   for (const k of [...race.karts].reverse()) {
     ctx.fillStyle = k.color;
     ctx.beginPath();
@@ -226,7 +243,7 @@ function drawMinimap(ctx, race, x, y, size) {
 export default {
   id: 'kart',
   title: 'Derrape Total',
-  description: 'Carreras de karts: 2 copas, 6 circuitos y 3 dificultades. Derrapa, coge objetos y corre online con amigos.',
+  description: 'Carreras de karts: 2 copas, 6 circuitos, 3 dificultades y contrarreloj contra tu fantasma. Corre online con amigos.',
   emoji: '🏎️',
   start(root, { exit }) {
     const view = createCanvas(root);
@@ -243,6 +260,18 @@ export default {
     itemBtn.setAttribute('aria-label', 'Usar objeto');
     root.appendChild(itemBtn);
 
+    // Pausa: botón junto al del sonido, y Esc o P.
+    const pauseBtn = document.createElement('button');
+    pauseBtn.className = 'pill-btn sound-btn';
+    pauseBtn.textContent = '⏸';
+    pauseBtn.setAttribute('aria-label', 'Pausa');
+    pauseBtn.title = 'Pausa (Esc)';
+    pauseBtn.hidden = true;
+    pauseBtn.tabIndex = -1;
+    pauseBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+    pauseBtn.addEventListener('click', (e) => { e.stopPropagation(); pause(); });
+    (root.querySelector('.topbar') ?? root).appendChild(pauseBtn);
+
     const debug = location.search.includes('debug');
     const autopilot = debug && location.search.includes('auto'); // pruebas: tu kart lo lleva la máquina
     const startTrack = debug ? clamp(Number(new URLSearchParams(location.search).get('track')) || 0, 0, TRACKS.length - 1) : 0;
@@ -255,6 +284,8 @@ export default {
     let race = null, renderer = null;
     let state = 'intro'; // intro | racing | results
     let lapRecord = null;
+    let trialIdx = 0, ghost = null, recorder = null; // contrarreloj
+    let paused = false, closePause = null;
     let t = 0, finishTimer = 0, steerKey = 0, useQueued = false, flash = 0, flashColor = '92,184,255';
     let goTimer = 0, shownKmh = 0, wasOff = false;
     let meId = 0; // kart que maneja este dispositivo
@@ -282,9 +313,22 @@ export default {
     function startRace(i) {
       raceIdx = i;
       meId = 0;
+      ghost = null;
+      recorder = null;
       const trackIndex = CUPS[cupIdx].tracks[i];
       race = createRace({ trackIndex, seed: (Date.now() ^ (trackIndex * 7919)) >>> 0, difficulty });
       setupRace(trackIndex, `Carrera ${i + 1}/3 · ${race.track.name}`);
+    }
+
+    /** Contrarreloj en el circuito i: tú solo, sin objetos, contra tu mejor carrera. */
+    function startTrial(i) {
+      trialIdx = i;
+      meId = 0;
+      race = createRace({ trackIndex: i, seed: (Date.now() ^ (i * 7919)) >>> 0, trial: true });
+      ghost = loadGhost(race.track.name);
+      recorder = createRecorder();
+      setupRace(i, `Contrarreloj · ${race.track.name}`);
+      toasts.show(ghost ? `👻 Tiempo a batir: ${lapClock(ghost.time)}` : 'Tu primera carrera será tu fantasma', '#9be7ff', 2.6);
     }
 
     function setupRace(i, title) {
@@ -299,6 +343,8 @@ export default {
       shownKmh = 0;
       wasOff = false;
       state = 'racing';
+      paused = false;
+      itemBtn.hidden = !!race.trial;
       toasts.show(title, '#ffcf3f', 2.6);
       paintItem();
     }
@@ -359,15 +405,21 @@ export default {
             // La primera vuelta que das en un circuito no es «récord»: no había nada que batir.
             if (had) toasts.show(`🏁 ¡Récord de vuelta! ${lapClock(e.time)}`, '#4be3c1', 2.2);
           }
+          const gap = race.trial ? lapGap(ghost, e.lap, race.time) : null;
+          const vs = gap === null ? '' : ` (${gapText(gap)})`;
           if (e.lap < race.laps) {
             sfx('lap');
             const next = e.lap === race.laps - 1 ? '¡Última vuelta!' : `Vuelta ${e.lap + 1}`;
-            toasts.show(`${next} · ${lapClock(e.time)}`, '#ffcf3f', 1.8);
+            toasts.show(`${next} · ${lapClock(e.time)}${vs}`, gap === null ? '#ffcf3f' : gap < 0 ? '#4be3c1' : '#ff8a99', 1.8);
           }
         } else if (e.type === 'finish' && e.id === meId) {
-          sfx(e.place <= 3 ? 'win' : 'lose');
-          toasts.show(`¡Meta! ${ordinal(e.place)}`, '#4be3c1', 3);
-          if (e.place <= 3) {
+          // En contrarreloj «ganas» si bates a tu fantasma (o si es tu primer tiempo).
+          const best = race.trial && (!ghost || me.finishTime < ghost.time);
+          const good = race.trial ? best : e.place <= 3;
+          sfx(good ? 'win' : 'lose');
+          if (race.trial) toasts.show(best ? `🏁 ¡Récord! ${lapClock(me.finishTime)}` : `🏁 ${lapClock(me.finishTime)} (${gapText(me.finishTime - ghost.time)})`, best ? '#4be3c1' : '#ff8a99', 3);
+          else toasts.show(`¡Meta! ${ordinal(e.place)}`, '#4be3c1', 3);
+          if (good) {
             for (let i = 0; i < 8; i++) {
               ui.burst(view.width * (i + 0.5) / 8, -10, { count: 14, color: CONFETTI[i % CONFETTI.length], speed: 160, life: 2.2, size: 5, gravity: 260, angle: Math.PI / 2, spread: 1.6, drag: 1 });
             }
@@ -377,7 +429,80 @@ export default {
       if (race.events.some((e) => e.type === 'useItem' && e.id === meId)) paintItem();
     }
 
+    function showTrialResults() {
+      state = 'results';
+      engine.set(0);
+      const me = race.karts[meId];
+      const name = race.track.name;
+      const prev = ghost?.time ?? null;
+      const best = prev === null || me.finishTime < prev;
+      if (best) saveGhost(name, recorder.finish(me.finishTime, me.lapTimes));
+      const vs = prev === null
+        ? 'Primer tiempo: ya tienes fantasma en este circuito.'
+        : best ? `👻 ¡Fantasma batido! ${gapText(me.finishTime - prev)} s` : `👻 ${gapText(me.finishTime - prev)} s respecto a tu récord (${lapClock(prev)})`;
+      showOverlay(root, {
+        title: `${best ? '🏆 ' : ''}${lapClock(me.finishTime)}`,
+        text: `Contrarreloj · ${name}\n${vs}${lapsLine(me)}`,
+        buttons: [
+          { label: 'Repetir', onClick: () => startTrial(trialIdx) },
+          { label: 'Otro circuito', onClick: openTrial },
+          { label: 'Volver al menú', onClick: exit },
+        ],
+      });
+    }
+
+    // ---------- Pausa ----------
+    const canPause = () => state === 'racing' && !net && !paused && !!race && !race.karts[meId].finished;
+    function pause() {
+      if (!canPause()) return;
+      paused = true;
+      engine.set(0);
+      pauseBtn.hidden = true;
+      const me = race.karts[meId];
+      const where = race.phase === 'countdown' ? 'En la salida' : `Vuelta ${clamp(me.lapsDone + 1, 1, race.laps)}/${race.laps} · ${lapClock(race.time)}`;
+      closePause = showOverlay(root, {
+        title: '⏸ Pausa',
+        text: `${race.trial ? 'Contrarreloj' : `Carrera ${raceIdx + 1}/3`} · ${race.track.name}\n${where}`,
+        buttons: [
+          { label: 'Seguir', onClick: resume },
+          { label: 'Reiniciar carrera', onClick: () => { closePause = null; restartRace(); } },
+          { label: 'Salir', onClick: () => { closePause = null; quitRace(); } },
+        ],
+      });
+    }
+    function resume() {
+      closePause?.();
+      closePause = null;
+      paused = false;
+      useQueued = false; // el espacio o el Enter que pulsó «Seguir» no gasta el objeto
+    }
+    function restartRace() {
+      paused = false;
+      if (race.trial) startTrial(trialIdx);
+      else startRace(raceIdx);
+    }
+    function quitRace() {
+      paused = false;
+      state = 'intro';
+      race = null;
+      renderer = null;
+      engine.set(0);
+      hud.set('');
+      showIntro();
+    }
+    const onPauseKey = (e) => {
+      if (e.code !== 'Escape' && e.code !== 'KeyP') return;
+      if (e.target instanceof Element && e.target.closest('input, textarea')) return;
+      if (paused) resume();
+      else pause();
+    };
+    window.addEventListener('keydown', onPauseKey);
+    // Al cambiar de pestaña o apagar la pantalla, la carrera se queda en pausa.
+    const onHidden = () => { if (document.hidden) pause(); };
+    document.addEventListener('visibilitychange', onHidden);
+
     function showResults() {
+      if (race.trial) return showTrialResults();
       state = 'results';
       engine.set(0);
       const order = standings(race);
@@ -421,6 +546,7 @@ export default {
 
     let dtLast = 1 / 60;
     const update = (dt) => {
+      if (paused) return; // todo quieto; se sigue dibujando la última imagen
       dtLast = dt;
       t += dt;
       particles.update(dt);
@@ -429,6 +555,8 @@ export default {
       shake.update(dt);
       flash = Math.max(0, flash - dt);
       goTimer = Math.max(0, goTimer - dt);
+      const noPause = !canPause();
+      if (pauseBtn.hidden !== noPause) pauseBtn.hidden = noPause;
       if (state !== 'racing') return;
       const me = race.karts[meId];
       const inputs = {};
@@ -439,6 +567,15 @@ export default {
       if (net) netBefore();
       stepRace(race, inputs, dt);
       if (net) netAfter(dt);
+      if (race.trial) {
+        // Grabar tu carrera y mover el fantasma a donde iba en este mismo momento.
+        if (race.phase === 'race' && !me.finished) recorder.add(race.time, me);
+        const gs = race.phase === 'race' ? sampleGhost(ghost, race.time) : null;
+        if (gs && !gs.done) {
+          race.ghost ??= { id: me.id, color: me.color, drift: 0, driftDir: 0, boost: 0, spin: 0, speed: 240 };
+          Object.assign(race.ghost, { x: gs.x, y: gs.y, angle: gs.angle, steer: gs.steer });
+        } else race.ghost = null;
+      }
       handleEvents();
       renderer.follow(me, dt);
       shownKmh += (me.speed * KMH - shownKmh) * Math.min(1, dt * 10);
@@ -481,7 +618,15 @@ export default {
         }
       }
       const place = standings(race).indexOf(me) + 1;
-      hud.set(race.phase === 'countdown' ? race.track.name : `Vuelta ${clamp(me.lapsDone + 1, 1, LAPS)}/${LAPS} · ${ordinal(place)}/6 · 🪙 ${me.coins}`);
+      // En pantallas estrechas, texto corto para no tapar los botones de arriba a la izquierda.
+      const lap = `${view.width < 480 ? '🏁 ' : 'Vuelta '}${clamp(me.lapsDone + 1, 1, race.laps)}/${race.laps}`;
+      if (race.trial) {
+        hud.set(`${lap}${ghost ? ` · 👻 ${lapClock(ghost.time)}` : ''}`);
+        return;
+      }
+      // El puesto ya sale en grande abajo a la izquierda: en móvil no se repite aquí.
+      const pos = view.width < 480 ? '' : ` · ${ordinal(place)}/6`;
+      hud.set(race.phase === 'countdown' ? race.track.name : `${lap}${pos} · 🪙 ${me.coins}`);
     };
 
     const render = () => {
@@ -520,8 +665,8 @@ export default {
         const r = clamp(Math.min(w, h) * 0.085, 34, 54);
         drawSpeedo(ctx, w - 54, h - 18 - 76 - 14 - r, r, shownKmh, me.boost > 0, me.offroad, t);
       }
-      // Puesto en grande, abajo a la izquierda
-      if (race.phase === 'race') {
+      // Puesto en grande, abajo a la izquierda (en contrarreloj no hay puestos)
+      if (race.phase === 'race' && !race.trial) {
         const place = standings(race).indexOf(me) + 1;
         const size = Math.round(clamp(Math.min(w, h) / 7, 38, 84));
         ctx.save();
@@ -572,9 +717,21 @@ export default {
         text: '2 copas de 3 circuitos contra 5 rivales, en Fácil, Normal o Difícil.\nEl 1.º suma 15 puntos, el 2.º 12, el 3.º 10…\nDerrapa en las curvas para coger turbo.',
         buttons: [
           { label: '¡A correr!', onClick: openCups },
+          { label: '⏱ Contrarreloj', onClick: openTrial },
           { label: '🌐 Carrera online', onClick: () => openOnline() },
           { label: 'Volver al menú', onClick: exit },
         ],
+      });
+    }
+
+    function openTrial() {
+      state = 'intro';
+      showTrackMenu(root, {
+        tracks: TRACKS,
+        records: TRACKS.map((tr) => { const g = loadGhost(tr.name); return g ? lapClock(g.time) : null; }),
+        selected: trialIdx,
+        onStart: startTrial,
+        onBack: showIntro,
       });
     }
 
@@ -790,6 +947,9 @@ export default {
       input.destroy();
       hud.destroy();
       itemBtn.remove();
+      pauseBtn.remove();
+      window.removeEventListener('keydown', onPauseKey);
+      document.removeEventListener('visibilitychange', onHidden);
       view.destroy();
       if (debug) delete window.__kartRace;
     };

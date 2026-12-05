@@ -795,6 +795,7 @@ export function createRenderer(track, seed = 1) {
     for (const r of race.rockets) add(r, 'rocket');
     for (const h of race.hazards ?? []) if (h.kind === 'block') add(h, 'block');
     for (const k of race.karts) add(k, 'kart');
+    if (race.ghost) add(race.ghost, 'ghost'); // contrarreloj: tu mejor carrera
     add(arch, 'arch');
     list.sort((a, b) => b.p.z - a.p.z);
     const decorOk = ready(DECOR), itemsOk = ready(ITEMS);
@@ -810,6 +811,11 @@ export function createRenderer(track, seed = 1) {
       } else if (kind === 'kart') {
         const rel = angleDiff(o.angle + (o.spin > 0 ? o.spin * 14 : 0), cam.angle);
         drawKart(g, x, y, s, o, rel, t);
+      } else if (kind === 'ghost') {
+        g.save();
+        g.globalAlpha = 0.42;
+        drawKart(g, x, y, s, o, angleDiff(o.angle, cam.angle), t);
+        g.restore();
       } else if (kind === 'arch') drawArch(g, t);
       else if (kind === 'block') {
         const name = BLOCK_OF[theme.kind] ?? 'tires';

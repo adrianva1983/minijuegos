@@ -348,6 +348,8 @@ body {
 .lobby-dot { width: 14px; height: 14px; border-radius: 50%; flex: none; box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.3); }
 .choice-col { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
 .choice-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.choice-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.choice-grid .choice { padding: 9px 10px; }
 .choice-row .choice { padding: 10px 4px; white-space: nowrap; font-size: 0.95rem; }
 .choice {
   appearance: none;

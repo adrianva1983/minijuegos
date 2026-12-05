@@ -210,3 +210,33 @@ export function showCupMenu(root, { cups, tracks, difficulties, cup, difficulty,
   go.focus();
   return c.close;
 }
+
+/** Contrarreloj: elegir circuito. records[i] = mejor tiempo (texto) o null. onStart(circuito). */
+export function showTrackMenu(root, { tracks, records, selected = 0, onStart, onBack }) {
+  const c = card(root, '⏱ Contrarreloj');
+  c.box.appendChild(para('Corre solo contra tu fantasma: tu mejor carrera en cada circuito.', 'choice-hint'));
+  let sel = selected;
+  const grid = document.createElement('div');
+  grid.className = 'choice-grid';
+  const btns = tracks.map((tr, i) => {
+    const b = document.createElement('button');
+    b.className = 'choice cup-choice';
+    b.innerHTML = '<strong></strong><small></small>';
+    b.querySelector('strong').textContent = tr.name;
+    b.querySelector('small').textContent = records[i] ? `👻 ${records[i]}` : 'Sin tiempo';
+    b.addEventListener('click', (e) => { e.stopPropagation(); sel = i; paint(); });
+    // Doble toque o doble clic: empezar ya
+    b.addEventListener('dblclick', (e) => { e.stopPropagation(); c.close(); onStart(i); });
+    grid.appendChild(b);
+    return b;
+  });
+  const paint = () => btns.forEach((b, i) => b.setAttribute('aria-pressed', String(i === sel)));
+  paint();
+  const row = document.createElement('div');
+  row.className = 'overlay-buttons';
+  const go = button('¡A correr!', true, () => { c.close(); onStart(sel); });
+  row.append(go, button('Volver', false, () => { c.close(); onBack(); }));
+  c.box.append(grid, row);
+  go.focus();
+  return c.close;
+}
