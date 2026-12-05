@@ -1,7 +1,7 @@
 // Cesta Loca, modo Mundos: niveles con objetivo, frutas con comportamiento propio, poderes,
 // oleadas, misiones y jefes. Solo reglas (sin dibujo) y deterministas: cada nivel tiene su semilla.
 // El modo infinito sigue en logic.js, sin cambios.
-import { makeRng, clamp } from '../../core/math.js';
+import { clamp } from '../../core/math.js';
 import { W, H, BASKET_Y, BASKET_W, LIVES, ITEM_R, BASKET_SPEED, fruitPoints } from './logic.js';
 
 export const NORMAL_FRUITS = ['🍎', '🍌', '🍓', '🍊', '🍐', '🍑', '🥝'];
@@ -27,12 +27,16 @@ const ANGRY_AT = 0.35; // el jefe se enfada con un 35 % de vida
 const ANGRY_RATE = 1.4;
 const BOSS_Y = 78;
 const REACH = BASKET_SPEED * 0.8; // lo que la cesta recorre seguro por segundo (teclado, con margen)
+const CLASH_T = 0.2; // una bomba y una fruta no llegan a la vez...
+const CLASH_X = BASKET_W / 2 + 8; // ...tan cerca que no se pueda coger una sin la otra
+const GUARD_DT = 0.28; // s que se adelanta la bomba guardiana a su fruta
+const GAP = (BASKET_W * WIDE) / 2 + ITEM_R / 2 + 14; // medio hueco de la cortina, también con la cesta ancha
 
 /** Crea el estado de un nivel a partir de su definición (ver levels.js). */
 export function createLevel(def) {
   const g = {
     def,
-    rng: makeRng(def.seed ?? 1),
+    rs: (def.seed ?? 1) >>> 0, // estado del azar (mulberry32), copiable para simular por delante
     time: 0,
     spawnIn: 0.8,
     waveIn: def.waves?.cada ?? Infinity,
@@ -46,6 +50,8 @@ export function createLevel(def) {
     powers: { wide: 0, magnet: 0, slow: 0, shield: false },
     stats: { fruits: 0, stars: 0, bombs: 0, missed: 0, powers: 0, hits: 0, byEmoji: {} },
     lastFruit: { x: W / 2, t: 0 }, // para no soltar dos frutas imposibles de coger
+    fruitLands: [], // llegadas recientes de frutas y de bombas sueltas: { x, t }
+    bombLands: [],
     status: 'run',
     events: [],
     boss: null,
@@ -57,6 +63,15 @@ export function createLevel(def) {
 }
 
 export const basketWidth = (g) => BASKET_W * (g.powers.wide > 0 ? WIDE : 1);
+
+/** Número al azar en [0, 1) con el estado guardado en la partida (mulberry32). */
+export function rand(g) {
+  g.rs = (g.rs + 0x6d2b79f5) >>> 0;
+  let t = g.rs;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
 
 // ---------- Creación de objetos ----------
 
@@ -70,41 +85,90 @@ function makeItem(g, kind, type, x, { vy, vx = 0, fromBoss = false, power, emoji
     else if (kind === 'star') e = '⭐';
     else if (kind === 'heart') e = '❤️';
     else if (kind === 'power') e = POWER_EMOJI[power];
-    else e = SPECIAL_EMOJI[type] ?? NORMAL_FRUITS[Math.floor(g.rng() * NORMAL_FRUITS.length)];
+    else e = SPECIAL_EMOJI[type] ?? NORMAL_FRUITS[Math.floor(rand(g) * NORMAL_FRUITS.length)];
   }
-  const speed = vy ?? g.def.speed * (0.9 + g.rng() * 0.2);
+  const speed = vy ?? g.def.speed * (0.9 + rand(g) * 0.2);
   return {
     kind, type, power, emoji: e, fromBoss,
     x: baseX, baseX, y: y ?? -r, r,
-    vx: type === 'coconut' && !vx ? (g.rng() < 0.5 ? -COCONUT_VX : COCONUT_VX) : vx,
+    vx: type === 'coconut' && !vx ? (rand(g) < 0.5 ? -COCONUT_VX : COCONUT_VX) : vx,
     vy: type === 'melon' ? speed * MELON_SPEED : speed,
     age: 0,
-    phase: g.rng() * Math.PI * 2,
-    spin: (g.rng() - 0.5) * 4,
+    phase: rand(g) * Math.PI * 2,
+    spin: (rand(g) - 0.5) * 4,
     noPenalty: type === 'half',
   };
 }
 
-/** Acerca la fruta a la anterior si la cesta no podría llegar a las dos. */
-function reachable(g, it) {
-  if (it.kind !== 'fruit' && it.kind !== 'star') return it;
-  const tArr = g.time + (BASKET_Y + it.r - it.y) / it.vy;
-  const dx = REACH * Math.max(0, tArr - g.lastFruit.t);
-  const zig = it.type === 'grape' ? ZIG_AMP : 0;
-  const lo = Math.max(it.r + zig, g.lastFruit.x - dx);
-  const hi = Math.min(W - it.r - zig, g.lastFruit.x + dx);
-  if (lo <= hi) {
-    it.x = clamp(it.x, lo, hi);
-    it.baseX = clamp(it.baseX, lo, hi);
+/** Dónde y cuándo llega el objeto a la altura de la cesta (sin imán ni cámara lenta). */
+function landing(g, it, delay) {
+  const T = (BASKET_Y + it.r - it.y) / it.vy;
+  let x = it.x;
+  if (it.type === 'grape' || it.type === 'zig') x = it.baseX + Math.sin(T * ZIG_FREQ + it.phase) * ZIG_AMP;
+  else if (it.vx) {
+    const lo = it.r, span = W - 2 * it.r;
+    const bounce = it.type === 'coconut' || it.type === 'half';
+    if (bounce) {
+      let u = (((it.x - lo + it.vx * T) % (2 * span)) + 2 * span) % (2 * span); // ida y vuelta entre paredes
+      x = lo + (u > span ? 2 * span - u : u);
+    } else x = clamp(it.x + it.vx * T, it.r, W - it.r);
   }
-  g.lastFruit = { x: it.x, t: tArr };
+  return { x, t: g.time + delay + T };
+}
+
+const recent = (list, now) => list.filter((l) => l.t > now - 0.5);
+const clash = (list, l) => list.some((o) => Math.abs(o.t - l.t) < CLASH_T && Math.abs(o.x - l.x) < CLASH_X);
+
+/** Mueve el objeto de lado (en su salida) hasta que su llegada cumpla ok(). Devuelve la llegada. */
+function shiftUntil(g, it, delay, ok, prefer) {
+  const x0 = it.x, b0 = it.baseX;
+  const zig = it.type === 'grape' || it.type === 'zig' ? ZIG_AMP : 0;
+  let best = null;
+  for (const s of [0, 20, -20, 40, -40, 60, -60, 90, -90, 120, -120, 160, -160, 200, -200, 260, -260, 320, -320]) {
+    it.baseX = clamp(b0 + s, it.r + zig, W - it.r - zig);
+    it.x = zig ? it.baseX : clamp(x0 + s, it.r, W - it.r);
+    const l = landing(g, it, delay);
+    if (ok(l)) return l;
+    const cost = prefer(l);
+    if (!best || cost < best.cost) best = { cost, s, l };
+  }
+  it.baseX = clamp(b0 + best.s, it.r + zig, W - it.r - zig);
+  it.x = zig ? it.baseX : clamp(x0 + best.s, it.r, W - it.r);
+  return best.l;
+}
+
+/**
+ * Coloca una fruta para que la cesta pueda llegar desde la anterior y no caiga pegada a una bomba
+ * (delay: segundos que tarda en salir). Todas las frutas pasan por aquí, las del jefe también.
+ */
+function placeFruit(g, it, delay = 0) {
+  const T = g.time + delay + (BASKET_Y + it.r - it.y) / it.vy;
+  const dx = REACH * Math.max(0, T - g.lastFruit.t);
+  const lo = g.lastFruit.x - dx, hi = g.lastFruit.x + dx;
+  g.bombLands = recent(g.bombLands, g.time);
+  const l = shiftUntil(g, it, delay,
+    (l) => l.x >= lo && l.x <= hi && !clash(g.bombLands, l),
+    (l) => Math.max(0, lo - l.x, l.x - hi));
+  g.lastFruit = { x: l.x, t: l.t };
+  g.fruitLands = recent(g.fruitLands, g.time);
+  g.fruitLands.push(l);
   return it;
 }
 
-function pickWeighted(rng, weights) {
+/** Coloca una bomba suelta para que no caiga pegada a una fruta. */
+function placeBomb(g, it, delay = 0) {
+  g.fruitLands = recent(g.fruitLands, g.time);
+  const l = shiftUntil(g, it, delay, (l) => !clash(g.fruitLands, l), () => 0);
+  g.bombLands = recent(g.bombLands, g.time);
+  g.bombLands.push(l);
+  return it;
+}
+
+
+function pickWeighted(g, weights) {
   const entries = Object.entries(weights ?? {}).filter(([, w]) => w > 0);
   const total = entries.reduce((n, [, w]) => n + w, 0);
-  let r = rng() * total;
+  let r = rand(g) * total;
   for (const [k, w] of entries) {
     r -= w;
     if (r < 0) return k;
@@ -115,92 +179,131 @@ function pickWeighted(rng, weights) {
 /** Caída normal: fruta (de los tipos del nivel), bomba, estrella, corazón o poder. */
 function spawn(g) {
   const d = g.def;
-  const x = ITEM_R + g.rng() * (W - ITEM_R * 2);
-  const r = g.rng();
+  const x = ITEM_R + rand(g) * (W - ITEM_R * 2);
+  const r = rand(g);
   const powers = d.powers ?? [];
   if (g.boss) {
     // En los jefes solo caen ayudas: lo demás lo lanza el jefe
     if (g.lives < LIVES && r < 0.3) g.items.push(makeItem(g, 'heart', 'normal', x));
-    else if (powers.length) g.items.push(makeItem(g, 'power', 'normal', x, { power: powers[Math.floor(g.rng() * powers.length)] }));
+    else if (powers.length) g.items.push(makeItem(g, 'power', 'normal', x, { power: powers[Math.floor(rand(g) * powers.length)] }));
     return;
   }
   if (r < d.bomb) {
-    g.items.push(makeItem(g, 'bomb', d.zigBombs && g.rng() < 0.5 ? 'zig' : 'normal', x));
+    g.items.push(placeBomb(g, makeItem(g, 'bomb', d.zigBombs && rand(g) < 0.5 ? 'zig' : 'normal', x)));
   } else if (r < d.bomb + 0.03) {
-    g.items.push(reachable(g, makeItem(g, 'star', 'normal', x)));
+    g.items.push(placeFruit(g, makeItem(g, 'star', 'normal', x)));
   } else if (r < d.bomb + 0.04 && g.lives < LIVES) {
     g.items.push(makeItem(g, 'heart', 'normal', x));
   } else if (powers.length && r < d.bomb + 0.04 + (d.powerRate ?? 0.05)) {
-    g.items.push(makeItem(g, 'power', 'normal', x, { power: powers[Math.floor(g.rng() * powers.length)] }));
+    g.items.push(makeItem(g, 'power', 'normal', x, { power: powers[Math.floor(rand(g) * powers.length)] }));
   } else {
-    g.items.push(reachable(g, makeItem(g, 'fruit', pickWeighted(g.rng, d.kinds) ?? 'normal', x)));
+    const it = placeFruit(g, makeItem(g, 'fruit', pickWeighted(g, d.kinds) ?? 'normal', x));
+    g.items.push(it);
+    if (it.type === 'normal' && rand(g) < (d.guard ?? 0)) guard(g, it, 0);
   }
 }
 
 const schedule = (g, delay, item) => g.queue.push({ at: g.time + delay, item });
 
+/**
+ * Bomba guardiana: cae en el mismo sitio que la fruta un poco antes (GUARD_DT). Quien espera
+ * debajo de la fruta sin mirar se la come; hay que esperar a un lado y entrar cuando pase.
+ */
+function guard(g, fruit, delay) {
+  const T = (BASKET_Y + fruit.r - fruit.y) / fruit.vy - GUARD_DT;
+  if (T < 0.5) return;
+  const it = makeItem(g, 'bomb', 'normal', fruit.x, { vy: (BASKET_Y + ITEM_R - fruit.y) / T, fromBoss: fruit.fromBoss, y: fruit.y });
+  const l = landing(g, it, delay);
+  // No puede caer pegada a otra fruta que llegue a la vez (la suya llega GUARD_DT después)
+  g.fruitLands = recent(g.fruitLands, g.time);
+  if (clash(g.fruitLands, l)) return;
+  g.bombLands = recent(g.bombLands, g.time);
+  g.bombLands.push(l);
+  schedule(g, delay, it);
+}
+
+/** Programa una fruta (que se pueda alcanzar) y devuelve dónde ha quedado. */
+function fruitAt(g, delay, x, opt, guarded = false) {
+  const it = placeFruit(g, makeItem(g, 'fruit', 'normal', x, opt), delay);
+  schedule(g, delay, it);
+  if (guarded) guard(g, it, delay);
+  return it.x;
+}
+
+/**
+ * Programa una bomba de un patrón (cortina, ráfaga, abanico). Se salta si cayera a la vez y pegada
+ * a una fruta que ya va a llegar; si no, se apunta para que las frutas de después la eviten.
+ */
+function bombAt(g, delay, x, opt) {
+  const it = makeItem(g, 'bomb', 'normal', x, opt);
+  const l = landing(g, it, delay);
+  g.fruitLands = recent(g.fruitLands, g.time);
+  if (clash(g.fruitLands, l)) return;
+  g.bombLands = recent(g.bombLands, g.time);
+  g.bombLands.push(l);
+  schedule(g, delay, it);
+}
+
 /** Oleadas: picos de tensión entre las caídas normales. Devuelve cuánto duran. */
 function wave(g, type) {
-  const fast = g.def.speed * 1.05;
+  const vy = g.def.speed * 1.05;
   if (type === 'lluvia') {
     let x = g.lastFruit.x;
-    for (let k = 0; k < 5; k++) {
-      x = clamp(x + (g.rng() - 0.5) * 140, ITEM_R, W - ITEM_R);
-      schedule(g, k * 0.22, makeItem(g, 'fruit', 'normal', x, { vy: fast }));
-    }
+    for (let k = 0; k < 5; k++) x = fruitAt(g, k * 0.22, x + (rand(g) - 0.5) * 140, { vy });
     return 1.2;
   }
   if (type === 'cortina') {
-    curtain(g, 70 + g.rng() * (W - 140), fast, false);
+    curtain(g, 70 + rand(g) * (W - 140), { vy });
     return 1.4;
   }
   // ráfaga: fruta, bomba y fruta por la misma columna
-  const x = clamp(g.lastFruit.x + (g.rng() - 0.5) * 160, ITEM_R, W - ITEM_R);
-  schedule(g, 0, makeItem(g, 'fruit', 'normal', x, { vy: fast }));
-  schedule(g, 0.24, makeItem(g, 'bomb', 'normal', x, { vy: fast }));
-  schedule(g, 0.48, makeItem(g, 'fruit', 'normal', x, { vy: fast }));
+  const x = fruitAt(g, 0, clamp(g.lastFruit.x + (rand(g) - 0.5) * 160, 70, W - 70), { vy });
+  bombAt(g, 0.24, x, { vy });
+  fruitAt(g, 0.48, x, { vy });
   return 1.2;
 }
 
-/** Fila de bombas de lado a lado con un hueco en gapX, y una fruta en el hueco. */
-function curtain(g, gapX, vy, fromBoss) {
-  const gap = BASKET_W / 2 + ITEM_R + 6;
-  gapX = clamp(gapX, ITEM_R, W - ITEM_R);
+/** Fila de bombas de lado a lado con un hueco, y una fruta en el hueco. */
+function curtain(g, gapX, opt) {
+  const fx = fruitAt(g, 0, gapX, opt);
   for (let x = ITEM_R; x <= W - ITEM_R; x += 40) {
-    if (Math.abs(x - gapX) >= gap) schedule(g, 0, makeItem(g, 'bomb', 'normal', x, { vy, fromBoss }));
+    if (Math.abs(x - fx) >= GAP) bombAt(g, 0, x, opt);
   }
-  schedule(g, 0, makeItem(g, 'fruit', 'normal', gapX, { vy, fromBoss }));
 }
 
 // ---------- Jefes ----------
 
+/** El jefe lanza un patrón. Devuelve cuánto dura, para no empezar otro encima. */
 function bossThrow(g) {
   const b = g.boss;
   const vy = g.def.speed * (b.angry ? 1.15 : 1);
-  const pattern = g.def.boss.patterns[Math.floor(g.rng() * g.def.boss.patterns.length)];
-  const y = b.y + 20;
-  const opt = (extra) => ({ vy, fromBoss: true, y, ...extra });
+  const pattern = g.def.boss.patterns[Math.floor(rand(g) * g.def.boss.patterns.length)];
+  const opt = { vy, fromBoss: true, y: b.y + 20 };
   g.events.push({ type: 'bossThrow', pattern, x: b.x, y: b.y });
   switch (pattern) {
-    case 'abanico': // fruta en el centro y bombas que se abren a los lados
-      schedule(g, 0, makeItem(g, 'fruit', 'normal', b.x, opt()));
-      for (const vx of [-140, -70, 70, 140]) schedule(g, 0, makeItem(g, 'bomb', 'normal', b.x, opt({ vx })));
-      return 1.6;
-    case 'rafaga':
-      for (let k = 0; k < 3; k++) schedule(g, k * 0.2, makeItem(g, 'fruit', 'normal', b.x, opt()));
-      return 1.2;
+    case 'abanico': { // fruta en el centro y bombas que se abren a los lados (lejos de las paredes)
+      const x = fruitAt(g, 0, clamp(b.x, W * 0.35, W * 0.65), opt);
+      for (const vx of [-200, -110, 110, 200]) bombAt(g, 0, x, { ...opt, vx });
+      return 0.6;
+    }
+    case 'rafaga': {
+      let x = b.x;
+      for (let k = 0; k < 3; k++) x = fruitAt(g, k * 0.2, x, opt);
+      return 0.6;
+    }
     case 'cortina':
-      curtain(g, b.x, vy, true);
-      for (const q of g.queue) if (q.item.fromBoss) q.item.y = y;
-      return 1.8;
+      curtain(g, b.x, opt);
+      return 0.8;
     case 'espiral': {
       const dir = b.x < W / 2 ? 1 : -1;
-      for (let k = 0; k < 6; k++) schedule(g, k * 0.2, makeItem(g, 'fruit', 'normal', b.x + dir * k * 45, opt()));
-      return 1.6;
+      let x = b.x;
+      for (let k = 0; k < 6; k++) x = fruitAt(g, k * 0.2, x + (k ? dir * 45 : 0), opt);
+      return 1.2;
     }
     default: // lluvia: un objeto suelto
-      schedule(g, 0, makeItem(g, g.rng() < 0.3 ? 'bomb' : 'fruit', 'normal', b.x, opt()));
-      return 0.55;
+      if (rand(g) < 0.3) schedule(g, 0, placeBomb(g, makeItem(g, 'bomb', 'normal', b.x, opt)));
+      else fruitAt(g, 0, b.x, opt, rand(g) < (g.def.boss.guard ?? 0));
+      return 0;
   }
 }
 
@@ -208,7 +311,7 @@ function stepBoss(g, dt) {
   const b = g.boss;
   b.x = W / 2 + Math.sin(g.time * (b.angry ? 1.1 : 0.7)) * (W / 2 - 60);
   b.throwIn -= dt * (b.angry ? ANGRY_RATE : 1);
-  if (b.throwIn <= 0) b.throwIn = (g.def.boss.every ?? 0.8) + bossThrow(g) * 0.4;
+  if (b.throwIn <= 0) b.throwIn = (g.def.boss.every ?? 0.8) + bossThrow(g);
 }
 
 // ---------- Paso ----------
@@ -298,7 +401,7 @@ export function stepLevel(g, dt, ctl = {}) {
   }
   g.waveIn -= tdt;
   if (g.waveIn <= 0) {
-    const pause = wave(g, pickWeighted(g.rng, g.def.waves.tipos));
+    const pause = wave(g, pickWeighted(g, g.def.waves.tipos));
     g.waveIn += g.def.waves.cada + pause;
     g.spawnIn = Math.max(g.spawnIn, pause);
   }
@@ -320,8 +423,10 @@ export function stepLevel(g, dt, ctl = {}) {
       it.x = it.baseX + Math.sin(it.age * ZIG_FREQ + it.phase) * ZIG_AMP;
     } else if (it.vx) {
       it.x += it.vx * tdt;
-      if (it.x < it.r) { it.x = it.r; it.vx = Math.abs(it.vx); }
-      if (it.x > W - it.r) { it.x = W - it.r; it.vx = -Math.abs(it.vx); }
+      // Cocos y mitades de limón rebotan; lo demás (el abanico del jefe) sigue recto al tocar la pared
+      const bounce = it.type === 'coconut' || it.type === 'half';
+      if (it.x < it.r) { it.x = it.r; it.vx = bounce ? Math.abs(it.vx) : 0; }
+      if (it.x > W - it.r) { it.x = W - it.r; it.vx = bounce ? -Math.abs(it.vx) : 0; }
       it.baseX = it.x;
     }
     // Imán: las frutas cercanas se desvían hacia la cesta

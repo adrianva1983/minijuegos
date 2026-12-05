@@ -233,3 +233,48 @@ test('los patrones del jefe lanzan objetos dentro de la pantalla', () => {
     assert.ok(thrown > 0, pattern);
   }
 });
+
+// ---------- Los 15 niveles ----------
+import { WORLDS, LEVELS, worldStart } from '../src/games/catch/levels.js';
+import { expertRun, naiveRun } from './catch-bot.js';
+
+test('3 mundos de 5 niveles, con un jefe en el quinto de cada uno', () => {
+  assert.equal(WORLDS.length, 3);
+  assert.equal(LEVELS.length, 15);
+  WORLDS.forEach((w, i) => {
+    const lv = LEVELS.filter((l) => l.world === i);
+    assert.equal(lv.length, 5, w.name);
+    assert.equal(worldStart(i), i * 5);
+    lv.forEach((l, k) => assert.equal(Boolean(l.boss), k === 4, l.name));
+    if (i > 0) assert.ok(w.need > WORLDS[i - 1].need && w.need <= i * 15 - 5, w.name);
+    // Cada nivel normal del mundo es más rápido y pide más que el anterior
+    for (let k = 1; k < 4; k++) {
+      assert.ok(lv[k].speed > lv[k - 1].speed && lv[k].target > lv[k - 1].target, lv[k].name);
+    }
+  });
+  assert.equal(new Set(LEVELS.map((l) => l.seed)).size, LEVELS.length, 'semillas distintas');
+});
+
+test('la misión de fruta de cada nivel pide una fruta que sale en él', () => {
+  const emojiOf = { grape: '🍇', coconut: '🥥', melon: '🍉', lemon: '🍋' };
+  for (const l of LEVELS.filter((l) => l.mission.type === 'fruit')) {
+    const types = Object.keys(l.kinds).filter((k) => l.kinds[k] > 0);
+    assert.ok(types.some((t) => emojiOf[t] === l.mission.emoji), l.name);
+  }
+  for (const l of LEVELS.filter((l) => l.mission.type === 'powers')) assert.ok(l.powers.length > 0, l.name);
+});
+
+test('un buen jugador supera los 15 niveles sin perder ninguna vida (nada es imposible)', () => {
+  for (const l of LEVELS) {
+    const g = expertRun(createLevel(l));
+    assert.equal(g.status, 'won', l.name);
+    assert.equal(g.stats.hits, 0, `${l.name}: ${g.stats.hits} vidas perdidas`);
+  }
+});
+
+test('quien va a por la fruta sin mirar las bombas no pasa del primer nivel', () => {
+  LEVELS.forEach((l, i) => {
+    const g = naiveRun(createLevel(l));
+    if (i > 0) assert.equal(g.status, 'lost', l.name);
+  });
+});
