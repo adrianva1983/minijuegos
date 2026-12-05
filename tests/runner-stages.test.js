@@ -221,3 +221,96 @@ test('la cámara sigue al robot', () => {
   assert.ok(Math.abs(s.camX - (s.player.x - 80)) < 1e-9);
   assert.ok(s.player.x > 370);
 });
+
+test('rozar de lado una caja en el aire no hace daño', () => {
+  const s = mk([{ t: 'crate', x: 130, y: 150 }], { speed: 200 });
+  s.player.y = 140;
+  s.player.vy = 0;
+  s.player.jumps = 1;
+  const ev = run(s, 6);
+  assert.ok(!has(ev, 'hurt'));
+  assert.equal(s.hearts, 3);
+});
+
+import { STAGES } from '../src/games/runner/stages.js';
+import { stageStars as _stars } from '../src/games/runner/stage-logic.js';
+
+const solidBox = (it) => {
+  if (it.t === 'plat') return { x: it.x, y: it.y, w: it.w, h: 14 };
+  if (it.t === 'crate' || it.t === 'capsule') return { x: it.x, y: it.y, w: 32, h: 32 };
+  return null;
+};
+
+test('hay 6 etapas de entre 45 y 70 s', () => {
+  assert.equal(STAGES.length, 6);
+  for (const st of STAGES) {
+    const secs = st.length / st.speed;
+    assert.ok(secs >= 45 && secs <= 70, `${st.name}: ${secs.toFixed(1)} s`);
+    assert.ok(st.name && st.mission);
+  }
+});
+
+test('ningún foso es más ancho que un doble salto con margen', () => {
+  for (const st of STAGES) {
+    for (const it of st.items.filter((i) => i.t === 'pit')) {
+      assert.ok(it.w <= st.speed * 0.9, `${st.name}: foso de ${it.w} px a ${st.speed} px/s`);
+    }
+  }
+});
+
+test('las plataformas se alcanzan', () => {
+  for (const st of STAGES) {
+    const plats = st.items.filter((i) => i.t === 'plat');
+    for (const p of plats) {
+      const fromGround = p.y >= GROUND - 190;
+      const fromPlat = plats.some((q) => q !== p && q.x < p.x && p.x - (q.x + q.w) <= 300 && p.y >= q.y - 100);
+      assert.ok(fromGround || fromPlat, `${st.name}: plataforma en x=${p.x}, y=${p.y}`);
+    }
+  }
+});
+
+test('ningún sólido se solapa con otro, ni nada del suelo con un foso', () => {
+  for (const st of STAGES) {
+    const boxes = st.items.map(solidBox).filter(Boolean);
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i], b = boxes[j];
+        const hit = a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+        assert.ok(!hit, `${st.name}: sólidos solapados en x=${a.x} y x=${b.x}`);
+      }
+    }
+    const pits = st.items.filter((i) => i.t === 'pit');
+    const onGround = st.items.filter((i) => ['spikes', 'roller'].includes(i.t) || (solidBox(i) && solidBox(i).y + solidBox(i).h >= GROUND));
+    for (const it of onGround) {
+      const w = it.w ?? 32;
+      for (const p of pits) {
+        // Nada en el suelo encima de un foso ni en los 80 px donde se reaparece
+        assert.ok(it.x + w <= p.x || it.x >= p.x + p.w + 80, `${st.name}: ${it.t} en x=${it.x} junto a un foso`);
+      }
+    }
+    assert.ok(st.items.every((i) => i.x < st.length - 200), `${st.name}: algo pegado a la meta`);
+  }
+});
+
+test('la misión de cada etapa se puede cumplir', () => {
+  for (const st of STAGES) {
+    const m = st.mission;
+    const count = (pred) => st.items.filter(pred).length;
+    if (m.type === 'crates') assert.ok(count((i) => i.t === 'crate' && i.y + 32 < GROUND) >= m.n + 2, st.name);
+    if (m.type === 'stomp') assert.ok(count((i) => i.t === 'drone' || i.t === 'roller') >= m.n + 2, st.name);
+    if (m.type === 'capsules') assert.ok(count((i) => i.t === 'capsule') >= 1, st.name);
+  }
+});
+
+test('hay al menos 20 monedas por etapa y todas las etapas se crean bien', () => {
+  for (const st of STAGES) {
+    assert.ok(st.items.filter((i) => i.t === 'coin').length >= 20, st.name);
+    const s = createStage(st);
+    assert.equal(s.status, 'run');
+    assert.equal(_stars(s), 0);
+  }
+});
+
+test('las etapas van cada vez más rápido', () => {
+  for (let i = 1; i < STAGES.length; i++) assert.ok(STAGES[i].speed > STAGES[i - 1].speed);
+});

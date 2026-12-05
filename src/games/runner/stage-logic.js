@@ -232,8 +232,8 @@ export function stepStage(s, dt, jumpPressed) {
       } else {
         s.events.push({ type: 'bump', x: b.x + b.w / 2, y: b.y + b.h });
       }
-    } else if (overlaps(p, b, HIT_MARGIN)) {
-      hurt(s);
+    } else if (b.y + b.h >= GROUND && overlaps(p, b, HIT_MARGIN)) {
+      hurt(s); // solo hacen daño de lado los bloques apoyados en el suelo (los del aire se atraviesan)
     }
   }
   if (landed && airborne) s.events.push({ type: 'land', x: p.x + p.w / 2, y: p.y + p.h, speed: Math.max(0, p.vy) });
