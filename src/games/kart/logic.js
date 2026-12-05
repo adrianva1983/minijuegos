@@ -183,6 +183,18 @@ export function standings(race) {
   });
 }
 
+/**
+ * Tiempo total de la carrera de un kart. Si aún no ha llegado, se calcula a su ritmo medio
+ * lo que le falta: { time, estimated }.
+ */
+export function raceTime(race, k) {
+  if (k.finished) return { time: k.finishTime, estimated: false };
+  const total = race.laps * race.track.n;
+  const done = Math.max(1, k.progress);
+  const pace = done / Math.max(race.time, 1e-3);
+  return { time: race.time + Math.max(0, total - k.progress) / pace, estimated: true };
+}
+
 export const raceScore = (place, coins) => CUP_POINTS[place - 1] * 100 + coins * 10;
 
 /** 83.46 -> «1:23,4» */

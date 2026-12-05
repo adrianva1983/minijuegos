@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { TRACKS, CUPS } from '../src/games/kart/tracks.js';
 import {
   buildTrack, nearest, createRace, stepRace, standings, CUP_POINTS, raceScore,
-  MAX_SPEED, OFFROAD_SPEED, KART_R, MUD_SPEED, ITEM_ROLL, BLOCK_R, DIFFICULTIES, DIFFICULTY_IDS, lapClock,
+  MAX_SPEED, OFFROAD_SPEED, KART_R, MUD_SPEED, ITEM_ROLL, BLOCK_R, DIFFICULTIES, DIFFICULTY_IDS, lapClock, raceTime,
 } from '../src/games/kart/logic.js';
 import { botInput } from '../src/games/kart/bots.js';
 
@@ -465,4 +465,28 @@ test('lap clock reads minutes, seconds and tenths', () => {
   assert.equal(lapClock(9.96), '0:09,9');
   assert.equal(lapClock(83.46), '1:23,4');
   assert.equal(lapClock(-2), '0:00,0');
+});
+
+test('total race time: exact for finished karts, projected at their pace for the rest', () => {
+  const race = createRace({ trackIndex: 0, seed: 5 });
+  let s = 0;
+  let projected = null;
+  while (!race.karts.every((k) => k.finished) && s < 300) {
+    const inputs = {};
+    for (const k of race.karts) inputs[k.id] = botInput(race, k);
+    stepRace(race, inputs, 1 / 30);
+    s += 1 / 30;
+    // Cuando llega el primero, se calcula el tiempo de los que van detrás.
+    if (!projected && race.finishedCount === 1) {
+      projected = race.karts.filter((k) => !k.finished).map((k) => ({ k, ...raceTime(race, k) }));
+    }
+  }
+  const first = race.karts.find((k) => k.place === 1);
+  assert.deepEqual(raceTime(race, first), { time: first.finishTime, estimated: false });
+  for (const p of projected) {
+    assert.ok(p.estimated);
+    assert.ok(p.time >= first.finishTime, `${p.time} < ${first.finishTime}`);
+    // La estimación no se aleja mucho de lo que de verdad tardó.
+    assert.ok(Math.abs(p.time - p.k.finishTime) < p.k.finishTime * 0.15, `${p.time.toFixed(1)} vs ${p.k.finishTime.toFixed(1)}`);
+  }
 });

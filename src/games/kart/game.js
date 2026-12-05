@@ -1,4 +1,4 @@
-import { createRace, stepRace, standings, raceScore, nearest, CUP_POINTS, MAX_SPEED, LAPS, KART_NAMES, DIFFICULTIES, lapClock } from './logic.js';
+import { createRace, stepRace, standings, raceScore, nearest, CUP_POINTS, MAX_SPEED, LAPS, KART_NAMES, DIFFICULTIES, lapClock, raceTime } from './logic.js';
 import { packKart, unpackKart, pushSnapshot, sampleBuffer, applySnapshot, raceNames, normalizeCode, SEND_EVERY, INTERP_DELAY } from './net.js';
 import { createRoom, joinRoom } from './room.js';
 import { showOnlineMenu, showLobby, showCupMenu } from './lobby.js';
@@ -49,11 +49,18 @@ const saveLapRecord = (track, sec) => {
   try { localStorage.setItem(LAPS_KEY, JSON.stringify(all)); } catch { /* sin almacenamiento */ }
   return true;
 };
+/** Tiempo total de un piloto; «≈» si aún no ha llegado (se calcula a su ritmo). */
+const totalText = (race, k) => {
+  const { time, estimated } = raceTime(race, k);
+  return `${estimated ? '≈' : ''}${lapClock(time)}`;
+};
+/** Aclaración si alguien sigue en pista. */
+const pendingNote = (order) => (order.some((k) => !k.finished) ? '\n≈ aún en pista: tiempo calculado a su ritmo' : '');
 /** Línea de resultados con tus vueltas, la mejor marcada con ★. */
 const lapsLine = (k) => {
   if (!k.lapTimes?.length) return '';
   const best = Math.min(...k.lapTimes);
-  return '\n⏱ ' + k.lapTimes.map((v) => (v === best && k.lapTimes.length > 1 ? `★${lapClock(v)}` : lapClock(v))).join(' · ');
+  return '\n⏱ Tus vueltas: ' + k.lapTimes.map((v) => (v === best && k.lapTimes.length > 1 ? `★${lapClock(v)}` : lapClock(v))).join(' · ');
 };
 
 /** Cronómetro de vueltas, arriba a la izquierda: vuelta en curso y las ya hechas (★ la mejor). */
@@ -252,7 +259,7 @@ export default {
     let goTimer = 0, shownKmh = 0, wasOff = false;
     let meId = 0; // kart que maneja este dispositivo
     let net = null; // partida online: { room, players, meta, raceNo, humans, bufs, sendT, lobby, closeOverlay, track, waited }
-    const cup = { points: KART_NAMES.map(() => 0), score: 0 };
+    const cup = { points: KART_NAMES.map(() => 0), score: 0, time: 0 };
     if (debug) {
       window.__kartRace = () => race; // solo para pruebas
       window.__kartNet = () => net;
@@ -379,11 +386,12 @@ export default {
       const place = order.indexOf(me) + 1;
       const pts = raceScore(place, me.coins);
       cup.score += pts;
-      const lines = order.map((k, i) => `${MEDAL[i] ?? ordinal(i + 1)} ${k.isPlayer ? 'Tú' : k.name} +${CUP_POINTS[i]}`);
+      cup.time += me.finishTime;
+      const lines = order.map((k, i) => `${MEDAL[i] ?? ordinal(i + 1)} ${k.isPlayer ? 'Tú' : k.name} · ${totalText(race, k)} · +${CUP_POINTS[i]}`);
       if (raceIdx < CUPS[cupIdx].tracks.length - 1) {
         showOverlay(root, {
           title: `${ordinal(place)} en ${race.track.name}`,
-          text: `${lines.join('\n')}${lapsLine(me)}\n+${pts} puntos (${me.coins} 🪙) · Total: ${cup.score}`,
+          text: `${lines.join('\n')}${pendingNote(order)}${lapsLine(me)}\n+${pts} puntos (${me.coins} 🪙) · Total: ${cup.score}`,
           buttons: [
             { label: 'Siguiente carrera', onClick: () => startRace(raceIdx + 1) },
             { label: 'Volver al menú', onClick: exit },
@@ -400,7 +408,8 @@ export default {
       sfx(cupPlace === 1 ? 'win' : 'lose');
       showOverlay(root, {
         title: cupPlace === 1 ? `🏆 ¡${CUPS[cupIdx].name} ganada!` : `${CUPS[cupIdx].name}: ${ordinal(cupPlace)} puesto`,
-        text: `${race.track.name}: ${ordinal(place)}${lapsLine(me)}\n\n` + ranking.slice(0, 3).map((r, i) => `${MEDAL[i]} ${r.id === 0 ? 'Tú' : r.name} · ${r.pts} pts`).join('\n') +
+        text: `${race.track.name}: ${ordinal(place)} · ${lapClock(me.finishTime)}${lapsLine(me)}\n\n` + ranking.slice(0, 3).map((r, i) => `${MEDAL[i]} ${r.id === 0 ? 'Tú' : r.name} · ${r.pts} pts`).join('\n') +
+          `\n⏱ Tiempo de la copa: ${lapClock(cup.time)}` +
           `\nPuntos de la copa: ${final}` + (level.scoreMul === 1 ? '' : ` (${cup.score} ×${String(level.scoreMul).replace('.', ',')}, ${level.name})`) +
           (record ? '\n¡Nuevo récord!' : `\nRécord: ${getBest('kart')}`),
         buttons: [
@@ -579,6 +588,7 @@ export default {
           savePrefs({ cup: c, difficulty: d });
           cup.points.fill(0);
           cup.score = 0;
+          cup.time = 0;
           startRace(first);
         },
         onBack: showIntro,
@@ -736,12 +746,12 @@ export default {
       state = 'results';
       engine.set(0);
       const order = standings(race);
-      const lines = order.map((k, i) => `${MEDAL[i] ?? ordinal(i + 1)} ${k.isPlayer ? 'Tú' : k.name}${net.humans.has(k.id) ? '' : ' 🤖'}`);
+      const lines = order.map((k, i) => `${MEDAL[i] ?? ordinal(i + 1)} ${k.isPlayer ? 'Tú' : k.name}${net.humans.has(k.id) ? '' : ' 🤖'} · ${totalText(race, k)}`);
       const place = order.indexOf(race.karts[meId]) + 1;
       const host = net.room.isHost;
       net.closeOverlay = showOverlay(root, {
         title: `${ordinal(place)} en ${race.track.name}`,
-        text: lines.join('\n') + lapsLine(race.karts[meId]) + (host ? '' : '\nEsperando a que el anfitrión empiece otra…'),
+        text: lines.join('\n') + pendingNote(order) + lapsLine(race.karts[meId]) + (host ? '' : '\nEsperando a que el anfitrión empiece otra…'),
         buttons: host
           ? [
             { label: 'Otra carrera', onClick: () => hostStart((net.track + 1) % TRACKS.length) },
