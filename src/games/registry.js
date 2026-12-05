@@ -4,5 +4,6 @@ import runner from './runner/game.js';
 import memory from './memory/game.js';
 import kart from './kart/game.js';
 import catchGame from './catch/game.js';
+import slideGame from './slide/game.js';
 
-export const games = [snake, bricks, runner, memory, kart, catchGame];
+export const games = [snake, bricks, runner, memory, kart, catchGame, slideGame];
