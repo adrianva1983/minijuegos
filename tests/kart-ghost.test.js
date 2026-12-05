@@ -87,3 +87,25 @@ test('a saved ghost is small enough to keep one per circuit', () => {
   const kb = JSON.stringify(ghost).length / 1024;
   assert.ok(kb < 60, `${kb.toFixed(1)} KB`);
 });
+
+test('replay frames follow the recording and its lap clock', async () => {
+  const { replayFrame } = await import('../src/games/kart/ghost.js');
+  const rec = createRecorder();
+  for (let t = 0; t <= 3; t += 1 / 60) rec.add(t, { x: t * 100, y: 0, angle: 0, steer: 0 });
+  const g = rec.finish(3, [1, 1, 1]);
+  const a = replayFrame(g, 0.5);
+  assert.ok(Math.abs(a.x - 50) <= 3, `x ${a.x}`); // se graba en el primer paso tras cada décima
+  assert.deepEqual(a.lapTimes, []);
+  assert.equal(a.lapStart, 0);
+  const b = replayFrame(g, 2.5);
+  assert.deepEqual(b.lapTimes, [1, 1]);
+  assert.equal(b.lapStart, 2);
+  assert.equal(replayFrame(g, 3.2).done, true);
+  assert.equal(replayFrame(null, 1), null);
+});
+
+test('records table: one line per circuit, dashes when there is no time', async () => {
+  const { recordLines } = await import('../src/games/kart/ghost.js');
+  const lines = recordLines(['A', 'B'], { A: 21.5 }, { A: 70.25, B: 80 }, (s) => `${s}s`);
+  assert.deepEqual(lines, ['A: vuelta 21.5s · carrera 70.25s', 'B: vuelta — · carrera 80s']);
+});

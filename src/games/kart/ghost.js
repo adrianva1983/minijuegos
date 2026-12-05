@@ -60,3 +60,31 @@ export const validGhost = (g) =>
   !!g && typeof g.time === 'number' && g.time > 0 && typeof g.step === 'number' && g.step > 0 &&
   Array.isArray(g.f) && g.f.length >= PER && g.f.length % PER === 0 && g.f.every(Number.isFinite) &&
   Array.isArray(g.laps);
+
+/**
+ * Repetición: dónde iba el kart grabado en ese momento y cómo iba su cronómetro
+ * ({ x, y, angle, steer, done, lapTimes, lapStart }), para dibujarlo como si corriera.
+ */
+export function replayFrame(g, time) {
+  const s = sampleGhost(g, time);
+  if (!s) return null;
+  const lapTimes = [];
+  let lapStart = 0;
+  for (const v of g.laps ?? []) {
+    if (lapStart + v > time) break;
+    lapTimes.push(v);
+    lapStart += v;
+  }
+  return { ...s, lapTimes, lapStart };
+}
+
+/**
+ * Tabla de récords: una línea por circuito con la mejor vuelta y la mejor carrera de contrarreloj.
+ * laps: { [circuito]: segundos }; races: { [circuito]: segundos }; clock: formato del tiempo.
+ */
+export function recordLines(names, laps, races, clock) {
+  return names.map((n) => {
+    const l = laps?.[n], r = races?.[n];
+    return `${n}: ${l ? `vuelta ${clock(l)}` : 'vuelta —'} · ${r ? `carrera ${clock(r)}` : 'carrera —'}`;
+  });
+}

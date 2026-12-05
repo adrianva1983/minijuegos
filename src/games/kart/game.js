@@ -2,7 +2,7 @@ import { createRace, stepRace, standings, raceScore, nearest, CUP_POINTS, MAX_SP
 import { packKart, unpackKart, pushSnapshot, sampleBuffer, applySnapshot, raceNames, normalizeCode, SEND_EVERY, INTERP_DELAY } from './net.js';
 import { createRoom, joinRoom } from './room.js';
 import { showOnlineMenu, showLobby, showCupMenu, showTrackMenu, showGarage } from './lobby.js';
-import { createRecorder, sampleGhost, lapGap, gapText, validGhost } from './ghost.js';
+import { createRecorder, sampleGhost, lapGap, gapText, validGhost, replayFrame, recordLines } from './ghost.js';
 import { currentUser } from '../../core/online.js';
 import { botInput } from './bots.js';
 import { createRenderer } from './render.js';
@@ -345,7 +345,8 @@ export default {
     // Un tipo de kart que aún no se puede pagar (p. ej. preferencias de otra versión) vuelve al clásico.
     if (loadBank() < KART_TYPES[kartType].price) kartType = 'classic';
     let race = null, renderer = null;
-    let state = 'intro'; // intro | racing | results
+    let state = 'intro'; // intro | racing | results | replay
+    let replay = null, lastRun = null, trialSummary = null, replaySkip = false; // repetición de la contrarreloj
     let lapRecord = null;
     let trialIdx = 0, ghost = null, recorder = null; // contrarreloj
     let paused = false, closePause = null;
@@ -373,6 +374,7 @@ export default {
     itemBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); useQueued = true; });
 
     input.onPress((e) => {
+      if (state === 'replay') replaySkip = true; // cualquier tecla o toque corta la repetición
       if (e.type === 'key' && (e.code === 'Space' || e.code === 'Enter')) useQueued = true;
     });
 
@@ -518,19 +520,66 @@ export default {
       const name = race.track.name;
       const prev = ghost?.time ?? null;
       const best = prev === null || me.finishTime < prev;
-      if (best) saveGhost(name, recorder.finish(me.finishTime, me.lapTimes));
+      lastRun = recorder.finish(me.finishTime, me.lapTimes);
+      if (best) saveGhost(name, lastRun);
       const vs = prev === null
         ? 'Primer tiempo: ya tienes fantasma en este circuito.'
         : best ? `👻 ¡Fantasma batido! ${gapText(me.finishTime - prev)} s` : `👻 ${gapText(me.finishTime - prev)} s respecto a tu récord (${lapClock(prev)})`;
+      trialSummary = { title: `${best ? '🏆 ' : ''}${lapClock(me.finishTime)}`, text: `Contrarreloj · ${name}\n${vs}${lapsLine(me)}` };
+      showTrialOverlay();
+    }
+    function showTrialOverlay() {
       showOverlay(root, {
-        title: `${best ? '🏆 ' : ''}${lapClock(me.finishTime)}`,
-        text: `Contrarreloj · ${name}\n${vs}${lapsLine(me)}`,
+        ...trialSummary,
         buttons: [
           { label: 'Repetir', onClick: () => startTrial(trialIdx) },
+          { label: '🎬 Ver repetición', onClick: startReplay },
           { label: 'Otro circuito', onClick: openTrial },
           { label: 'Volver al menú', onClick: exit },
         ],
       });
+    }
+
+    /** Repetición de la contrarreloj que acabas de correr (con tu fantasma de antes al lado). */
+    function startReplay() {
+      race = createRace({ trackIndex: trialIdx, seed: 1, trial: true, look, kartType });
+      meId = 0;
+      setupRace(trialIdx, '🎬 Repetición · toca para salir');
+      race.phase = 'race';
+      race.countdown = 0;
+      race.coins.length = 0; // las monedas no se ven: no se sabe cuáles cogiste
+      state = 'replay';
+      replay = { run: lastRun, time: 0 };
+      replaySkip = false;
+      itemBtn.hidden = true;
+    }
+
+    function endReplay() {
+      replay = null;
+      music.stop();
+      hud.set('');
+      state = 'results';
+      showTrialOverlay();
+    }
+
+    function updateReplay(dt) {
+      replay.time += dt;
+      const me = race.karts[meId];
+      const f = replayFrame(replay.run, replay.time);
+      if (!f || replaySkip || replay.time > replay.run.time + 1.5) return endReplay();
+      const px = me.x, py = me.y;
+      Object.assign(me, { x: f.x, y: f.y, angle: f.angle, steer: f.steer, lapTimes: f.lapTimes, lapStart: f.lapStart, lapsDone: f.lapTimes.length });
+      me.speed = clamp(Math.hypot(me.x - px, me.y - py) / Math.max(dt, 1e-3), 0, MAX_SPEED * 1.6);
+      race.time = Math.min(replay.time, replay.run.time);
+      const gs = sampleGhost(ghost, replay.time);
+      if (gs && !gs.done) {
+        race.ghost ??= { id: me.id, look: me.look, color: me.color, drift: 0, driftDir: 0, boost: 0, spin: 0, speed: 240 };
+        Object.assign(race.ghost, { x: gs.x, y: gs.y, angle: gs.angle, steer: gs.steer });
+      } else race.ghost = null;
+      renderer.follow(me, dt);
+      shownKmh += (me.speed * KMH - shownKmh) * Math.min(1, dt * 10);
+      music.play(race.track.theme.kind);
+      hud.set(`🎬 Repetición · ${lapClock(race.time)}`);
     }
 
     // ---------- Pausa ----------
@@ -650,6 +699,7 @@ export default {
       if (pauseBtn.hidden !== noPause) pauseBtn.hidden = noPause;
       const noHold = !touch || noPause;
       if (driftBtn.hidden !== noHold) driftBtn.hidden = brakeBtn.hidden = noHold;
+      if (state === 'replay') return updateReplay(dt);
       if (state !== 'racing') return;
       const me = race.karts[meId];
       const inputs = {};
@@ -825,9 +875,21 @@ export default {
           { label: '¡A correr!', onClick: openCups },
           { label: '⏱ Contrarreloj', onClick: openTrial },
           { label: '🔧 Garaje', onClick: openGarage },
+          { label: '🏅 Récords', onClick: showRecords },
           { label: '🌐 Carrera online', onClick: () => openOnline() },
           { label: 'Volver al menú', onClick: exit },
         ],
+      });
+    }
+
+    /** Tus mejores tiempos en cada circuito: vuelta (en cualquier carrera) y carrera de contrarreloj. */
+    function showRecords() {
+      const names = TRACKS.map((tr) => tr.name);
+      const races = Object.fromEntries(names.map((n) => [n, loadGhost(n)?.time]).filter(([, v]) => v));
+      showOverlay(root, {
+        title: '🏅 Tus récords',
+        text: [...recordLines(names, loadLapRecords(), races, lapClock), `🪙 Monedas juntadas: ${loadBank()}`].join('\n'),
+        buttons: [{ label: 'Volver', onClick: showIntro }],
       });
     }
 
