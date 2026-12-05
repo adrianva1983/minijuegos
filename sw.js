@@ -53,6 +53,8 @@ const ASSETS = [
   'src/games/runner/stage-logic.js',
   'src/games/runner/stages.js',
   'src/games/runner/progress.js',
+  'src/games/runner/scene.js',
+  'src/games/runner/stage-draw.js',
   'src/games/snake/bots.js',
   'src/games/snake/game.js',
   'src/games/snake/logic.js',

@@ -595,3 +595,31 @@ body {
 }
 .swatch[aria-pressed="true"] { border-color: #fff; box-shadow: 0 0 0 3px var(--accent); }
 .choice:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* ---------- Corredor: cuadrícula de etapas ---------- */
+.runner-stages-card { width: min(520px, 100%); max-height: calc(100vh - 40px); overflow-y: auto; }
+.runner-stages { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-top: 14px; }
+@media (min-width: 520px) { .runner-stages { grid-template-columns: repeat(3, 1fr); } }
+.runner-stage {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-height: 108px;
+  padding: 12px 8px;
+  border: 2px solid rgba(75, 227, 193, 0.35);
+  border-radius: 14px;
+  background: var(--bg-2);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+}
+.runner-stage:hover:not([disabled]) { transform: translateY(-2px); border-color: var(--accent-2); background: var(--card-hover); }
+.runner-stage:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.runner-stage .num { font-size: 1.6rem; font-weight: 900; color: var(--accent-2); line-height: 1; }
+.runner-stage .name { font-size: 0.82rem; font-weight: 700; line-height: 1.2; min-height: 2.4em; }
+.runner-stage .stars { color: var(--accent); letter-spacing: 0.1em; }
+.runner-stage.perfect { border-color: var(--accent); }
+.runner-stage.locked { opacity: 0.45; cursor: not-allowed; border-style: dashed; }

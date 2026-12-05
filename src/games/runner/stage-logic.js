@@ -91,7 +91,8 @@ export function createStage(layout) {
     magnet: 0,
     invuln: 0,
     stats: {
-      coins: 0,
+      coins: 0, // todas, también las de premio (puntos)
+      coinsPicked: 0, // solo las colocadas en la etapa (estrella de monedas)
       coinsTotal: coins.length,
       stomps: 0,
       crates: 0,
@@ -271,6 +272,7 @@ export function stepStage(s, dt, jumpPressed) {
     if (circleRect(c.x, c.y, c.r, box)) {
       c.taken = true;
       s.stats.coins++;
+      s.stats.coinsPicked++;
       s.events.push({ type: 'coin', x: c.x, y: c.y });
     }
   }
@@ -314,7 +316,7 @@ export function missionText(s) {
 export function stageStars(s) {
   if (s.status !== 'won') return 0;
   const st = s.stats;
-  return 1 + (st.coins >= Math.ceil(0.8 * st.coinsTotal) ? 1 : 0) + (missionProgress(s).done ? 1 : 0);
+  return 1 + (st.coinsPicked >= Math.ceil(0.8 * st.coinsTotal) ? 1 : 0) + (missionProgress(s).done ? 1 : 0);
 }
 
 export function stagePoints(s) {

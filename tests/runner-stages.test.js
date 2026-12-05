@@ -174,13 +174,13 @@ test('cruzar la meta gana la etapa con 3 estrellas', () => {
 
 test('las estrellas y los puntos siguen la fórmula', () => {
   const s = mk([], { mission: { type: 'stomp', n: 2 } });
-  Object.assign(s.stats, { coins: 10, coinsTotal: 12, stomps: 2, crates: 3, bonus: 50 });
+  Object.assign(s.stats, { coins: 10, coinsPicked: 10, coinsTotal: 12, stomps: 2, crates: 3, bonus: 50 });
   s.hearts = 2;
   assert.equal(stagePoints(s), 10 * 10 + 2 * 25 + 3 * 10 + 2 * 50 + 50);
   assert.equal(stageStars(s), 0, 'sin llegar a la meta no hay estrellas');
   s.status = 'won';
   assert.equal(stageStars(s), 3);
-  s.stats.coins = 9;
+  s.stats.coinsPicked = 9;
   assert.equal(stageStars(s), 2);
   s.stats.stomps = 1;
   assert.equal(stageStars(s), 1);
@@ -362,4 +362,15 @@ test('el progreso de etapas no toca el récord del modo infinito', () => {
   recordStage(0, 3, 9999, st);
   assert.equal(st.getItem('mj:best:runner'), null);
   assert.deepEqual([...st._m.keys()], ['mj:runner:stages']);
+});
+
+test('las monedas de premio suman puntos pero no cuentan para la estrella de monedas', () => {
+  const s = mk([{ t: 'capsule', x: 70, y: 172, reward: 'coins' }, { t: 'coin', x: 900, y: 100 }]);
+  run(s, 15, [0]);
+  assert.equal(s.stats.coins, 5);
+  assert.equal(s.stats.coinsPicked, 0);
+  assert.equal(s.stats.coinsTotal, 1);
+  s.status = 'won';
+  s.layout.mission = { type: 'stomp', n: 99 };
+  assert.equal(stageStars(s), 1);
 });
