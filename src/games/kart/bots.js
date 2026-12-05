@@ -1,7 +1,7 @@
 // Pilotos rivales: siguen la línea central con su propio carril, frenan antes de las curvas,
 // esquivan aceite, obstáculos y barro, y usan sus objetos al rato de cogerlos.
 import { clamp, angleDiff } from '../../core/math.js';
-import { MAX_SPEED, KART_R, DIFFICULTIES } from './logic.js';
+import { MAX_SPEED, KART_R, DIFFICULTIES, sameLevel } from './logic.js';
 
 export function botInput(race, k) {
   const t = race.track;
@@ -16,6 +16,7 @@ export function botInput(race, k) {
   let closest = Infinity, lookCap = Infinity;
   const p0 = t.pts[k.idx], d0 = t.dirs[k.idx];
   const avoid = (o, r) => {
+    if (t.layers && o.z !== undefined && !sameLevel(o, k)) return; // está en otro nivel (puente)
     const dx = o.x - k.x, dy = o.y - k.y;
     const ahead = dx * Math.cos(k.angle) + dy * Math.sin(k.angle);
     if (ahead < -5 || ahead > 260 || ahead >= closest || dx * dx + dy * dy > 280 * 280) return;

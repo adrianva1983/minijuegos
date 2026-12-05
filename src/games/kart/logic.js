@@ -1,6 +1,7 @@
 // Reglas de «Derrape Total»: pista, física de los karts, vueltas, objetos y clasificación. Sin dibujo.
 import { TRACKS } from './tracks.js';
 import { clamp, angleDiff, makeRng } from '../../core/math.js';
+import { groundAt } from './track-geo.js';
 
 export const LAPS = 3;
 export const MAX_SPEED = 300; // unidades/s en asfalto
@@ -36,6 +37,17 @@ export const PAD_BOOST = 0.9;
 export const BLOCK_R = 16; // radio de un obstáculo sólido
 export const MUD_R = 34; // radio de una zona de barro
 export const MUD_SPEED = 135;
+// Pistas a varios niveles (solo las que llevan layers: true): puentes, saltos, muros y cuestas.
+export const LEVEL_GAP = 30; // dos cosas con más diferencia de altura están en niveles distintos
+const GRAVITY = 700;
+const JUMP_K = 0.6; // velocidad vertical al saltar, por unidad de velocidad
+const SLOPE_K = 1.5; // cuánto cambia la velocidad punta con la pendiente
+const WALL_IN = 4; // el muro deja al kart a esta distancia del borde
+
+/** ¿Están a la misma altura (mismo nivel de la pista)? */
+export const sameLevel = (a, b) => Math.abs((a.z ?? 0) - (b.z ?? 0)) < LEVEL_GAP;
+// Si a algo le falta la altura (p. ej. un objeto que llega por la red), cuenta como del mismo nivel.
+const near3 = (a, b) => a.z === undefined || b.z === undefined || sameLevel(a, b);
 
 /**
  * Niveles de dificultad (solo cambian a los pilotos de la máquina):
@@ -79,10 +91,12 @@ export function buildTrack(def) {
     const p0 = P[(i - 1 + m) % m], p1 = P[i], p2 = P[(i + 1) % m], p3 = P[(i + 2) % m];
     for (let s = 0; s < SUB; s++) dense.push(catmull(p0, p1, p2, p3, s / SUB));
   }
+  const layers = !!def.layers;
   const cum = [0];
   for (let i = 0; i < dense.length; i++) {
     const a = dense[i], b = dense[(i + 1) % dense.length];
-    cum.push(cum[i] + Math.hypot(b.x - a.x, b.y - a.y));
+    // Con varios niveles la longitud se mide en 3D (cuestas incluidas).
+    cum.push(cum[i] + (layers ? Math.hypot(b.x - a.x, b.y - a.y, b.h - a.h) : Math.hypot(b.x - a.x, b.y - a.y)));
   }
   const length = cum[dense.length];
   const n = Math.round(length / SPACING);
@@ -116,28 +130,47 @@ export function buildTrack(def) {
     maxX = Math.max(maxX, p.x); maxY = Math.max(maxY, p.y);
   }
   const pad = 400;
+  // Muros (tramos [desde, hasta] en fracciones de vuelta; puede pasar por la meta) y rampas.
+  const wall = new Uint8Array(n);
+  for (const [from, to] of def.walls ?? []) {
+    const a = Math.floor(n * from);
+    let b = Math.ceil(n * to);
+    if (b < a) b += n;
+    for (let k = a; k <= b; k++) wall[k % n] = 1;
+  }
+  const jumps = (def.jumps ?? []).map((fr) => Math.floor(n * fr) % n);
+  const slope = pts.map((_, i) => (pts[(i + 1) % n].h - pts[(i - 1 + n) % n].h) / (2 * spacing));
   return {
     name: def.name, theme: def.theme, halfWidth: def.halfWidth, padDefs: def.pads ?? [], hazardDefs: def.hazards ?? [], pts, dirs, ang, curv, bank, n, spacing, length,
+    layers, wall, jumps, slope,
     bounds: { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad },
   };
 }
 
-/** Punto de la línea central más cercano: { i, dist, lateral } (lateral > 0 a la derecha del sentido de marcha). */
-export function nearest(track, x, y, hint = null, range = 30) {
+/**
+ * Punto de la línea central más cercano: { i, dist, lateral } (lateral > 0 a la derecha del sentido de marcha).
+ * Con z (pistas a varios niveles), la diferencia de altura también cuenta: en un cruce gana el nivel del kart.
+ */
+export function nearest(track, x, y, hint = null, range = 30, z = null) {
   const { pts, n } = track;
   let best = -1, bestD = Infinity;
   const scan = (from, to) => {
     for (let k = from; k <= to; k++) {
       const i = ((k % n) + n) % n;
       const dx = pts[i].x - x, dy = pts[i].y - y;
-      const d = dx * dx + dy * dy;
+      let d = dx * dx + dy * dy;
+      if (z !== null) {
+        const dh = (pts[i].h - z) * 3;
+        d += dh * dh;
+      }
       if (d < bestD) { bestD = d; best = i; }
     }
   };
   if (hint !== null && hint !== undefined) scan(hint - range, hint + range);
   if (best < 0 || bestD > (track.halfWidth * 3) ** 2) { bestD = Infinity; scan(0, n - 1); }
   const p = pts[best], d = track.dirs[best];
-  return { i: best, dist: Math.sqrt(bestD), lateral: d.x * (y - p.y) - d.y * (x - p.x) };
+  const dist = z === null ? Math.sqrt(bestD) : Math.hypot(p.x - x, p.y - y);
+  return { i: best, dist, lateral: d.x * (y - p.y) - d.y * (x - p.x) };
 }
 
 export const pointAt = (track, i, lateral) => {
@@ -155,10 +188,10 @@ export const pointAt = (track, i, lateral) => {
  * look: color (0-5) del kart del jugador; el rival que lo llevaba se queda con el suyo.
  * kartType: tipo de kart del jugador (KART_TYPES).
  */
-export function createRace({ trackIndex = 0, seed = 1, laps = LAPS, playerId = 0, names = KART_NAMES, difficulty = 'normal', trial = false, items = 'all', look = null, kartType = 'classic' } = {}) {
+export function createRace({ def = null, trackIndex = 0, seed = 1, laps = LAPS, playerId = 0, names = KART_NAMES, difficulty = 'normal', trial = false, items = 'all', look = null, kartType = 'classic' } = {}) {
   if (trial) names = [names[playerId] ?? KART_NAMES[0]], playerId = 0;
   const level = DIFFICULTIES[difficulty] ?? DIFFICULTIES.normal;
-  const track = buildTrack(TRACKS[trackIndex % TRACKS.length]);
+  const track = buildTrack(def ?? TRACKS[trackIndex % TRACKS.length]);
   const rng = makeRng(seed);
   const hw = track.halfWidth;
   // Parrilla: 2 columnas detrás de la meta. El jugador sale en 5.º lugar.
@@ -175,7 +208,7 @@ export function createRace({ trackIndex = 0, seed = 1, laps = LAPS, playerId = 0
     return {
       id, name, color: KART_COLORS[id], look: id, isPlayer: id === playerId,
       x: p.x, y: p.y, angle: track.ang[idx], speed: 0,
-      idx, lateral: lat, lapsDone: -1, half: true, progress: -track.n + idx,
+      idx, lateral: lat, z: track.layers ? groundAt(track, idx, lat) : 0, vz: 0, air: false, lapsDone: -1, half: true, progress: -track.n + idx,
       finished: false, finishTime: 0, place: 0, lapTimes: [], lapStart: 0,
       offroad: false, steer: 0, item: null, itemRoll: 0, boost: 0, drift: 0, driftDir: 0, spin: 0, coins: 0, padCd: 0, crashCd: 0, inMud: false,
       shield: 0, magnet: 0, charges: 0,
@@ -204,19 +237,19 @@ export function createRace({ trackIndex = 0, seed = 1, laps = LAPS, playerId = 0
       [row[i], row[j]] = [row[j], row[i]];
     }
     [-0.55, -0.18, 0.18, 0.55].forEach((l, i) => {
-      boxes.push({ ...pointAt(track, Math.floor(track.n * f), l * hw), item: row[i], active: true, timer: 0 });
+      boxes.push({ ...pointAt(track, Math.floor(track.n * f), l * hw), z: track.pts[Math.floor(track.n * f)].h, item: row[i], active: true, timer: 0 });
     });
   }
   const coins = [];
   for (const f of [0.1, 0.35, 0.45, 0.68, 0.9]) {
     const lane = [-0.4, 0, 0.4][Math.floor(rng() * 3)] * hw;
-    for (let c = 0; c < 5; c++) coins.push({ ...pointAt(track, Math.floor(track.n * f) + c * 4, lane), active: true, timer: 0 });
+    for (let c = 0; c < 5; c++) coins.push({ ...pointAt(track, Math.floor(track.n * f) + c * 4, lane), z: track.pts[(Math.floor(track.n * f) + c * 4) % track.n].h, active: true, timer: 0 });
   }
   const pads = track.padDefs.map(([f, l]) => {
     const idx = Math.floor(track.n * f);
-    return { ...pointAt(track, idx, l * hw), idx, lat: l * hw, angle: track.ang[idx] };
+    return { ...pointAt(track, idx, l * hw), z: track.pts[idx].h, idx, lat: l * hw, angle: track.ang[idx] };
   });
-  const hazards = track.hazardDefs.map(([f, l, kind]) => ({ ...pointAt(track, Math.floor(track.n * f), l * hw), kind, r: kind === 'mud' ? MUD_R : BLOCK_R }));
+  const hazards = track.hazardDefs.map(([f, l, kind]) => ({ ...pointAt(track, Math.floor(track.n * f), l * hw), z: track.pts[Math.floor(track.n * f)].h, kind, r: kind === 'mud' ? MUD_R : BLOCK_R }));
   return {
     track, laps, difficulty: level, trial, karts, boxes: trial ? [] : boxes, coins, pads, hazards, oils: [], rockets: [], rng,
     // Karts que mueve otro dispositivo (online): aquí no se simulan, solo se dibujan y se esquivan.
@@ -291,13 +324,13 @@ function useItem(race, k) {
       if (!q.finished && q.spin === 0 && !race.remote.has(q.id)) spinOut(race, q);
     }
   } else if (item === 'oil') {
-    obj = { x: k.x - Math.cos(k.angle) * 25, y: k.y - Math.sin(k.angle) * 25, ttl: 20, owner: k.id, grace: 1 };
+    obj = { x: k.x - Math.cos(k.angle) * 25, y: k.y - Math.sin(k.angle) * 25, z: k.z, ttl: 20, owner: k.id, grace: 1 };
     race.oils.push(obj);
   } else if (item === 'rocket') {
     const order = standings(race);
     const target = order[order.indexOf(k) - 1];
     obj = {
-      x: k.x + Math.cos(k.angle) * 20, y: k.y + Math.sin(k.angle) * 20, angle: k.angle,
+      x: k.x + Math.cos(k.angle) * 20, y: k.y + Math.sin(k.angle) * 20, z: k.z, angle: k.angle,
       idx: k.idx, owner: k.id, target: target && !target.finished ? target.id : null, ttl: 5,
     };
     race.rockets.push(obj);
@@ -309,7 +342,7 @@ function useItem(race, k) {
 function draftTarget(race, k) {
   const c = Math.cos(k.angle), s = Math.sin(k.angle);
   return race.karts.some((q) => {
-    if (q === k) return false;
+    if (q === k || (race.track.layers && !sameLevel(q, k))) return false;
     const dx = q.x - k.x, dy = q.y - k.y;
     const ahead = dx * c + dy * s;
     return ahead > 20 && ahead < 220 && Math.abs(-dx * s + dy * c) < 40;
@@ -324,6 +357,10 @@ function drive(race, k, inp, dt) {
     k.steer = 0;
     k.spin = Math.max(0, k.spin - dt);
     k.speed *= Math.pow(0.12, dt);
+  } else if (k.air) {
+    // En el aire: ni se gira ni se derrapa ni se acelera; solo se pueden usar objetos.
+    k.itemRoll = Math.max(0, k.itemRoll - dt);
+    if (inp.useItem && k.item && k.itemRoll === 0) useItem(race, k);
   } else {
     const onRoad = Math.abs(k.lateral) <= track.halfWidth + 6;
     k.offroad = !onRoad;
@@ -334,6 +371,11 @@ function drive(race, k, inp, dt) {
     if (k.boost > 0) {
       top = onRoad && !k.inMud ? Math.max(max, MAX_SPEED * BOOST_MUL) : top * 1.6;
       k.boost = Math.max(0, k.boost - dt);
+    }
+    if (track.layers) {
+      // Cuesta arriba se va más lento; cuesta abajo, algo más rápido.
+      const up = track.slope[k.idx] * Math.cos(angleDiff(k.angle, track.ang[k.idx]));
+      top *= clamp(1 - SLOPE_K * up, 0.75, 1.15);
     }
     const throttle = clamp(inp.throttle ?? 0, -1, 1);
     if (throttle > 0) k.speed += ACCEL * (k.accel ?? 1) * throttle * (k.boost > 0 ? 2 : onRoad ? 1 : 0.6) * dt;
@@ -372,13 +414,14 @@ function drive(race, k, inp, dt) {
   k.y = clamp(k.y, b.minY, b.maxY);
 }
 
-function updateProgress(race, k) {
+function updateProgress(race, k, dt) {
   const { track } = race;
   const N = track.n;
-  const near = nearest(track, k.x, k.y, k.idx);
+  const near = nearest(track, k.x, k.y, k.idx, 30, track.layers ? k.z : null);
   const prev = k.idx;
   k.idx = near.i;
   k.lateral = near.lateral;
+  if (track.layers) layerPhysics(race, k, prev, dt);
   if (prev > N * 0.75 && k.idx < N * 0.25) {
     if (k.half) {
       k.lapsDone++;
@@ -405,6 +448,46 @@ function updateProgress(race, k) {
   k.progress = k.lapsDone * N + k.idx;
 }
 
+/** Muros, altura, saltos y aterrizajes (solo en pistas con layers). */
+function layerPhysics(race, k, prev, dt) {
+  const { track } = race;
+  const N = track.n, hw = track.halfWidth;
+  if (track.wall[k.idx] && Math.abs(k.lateral) > hw - WALL_IN) {
+    // Muro: el kart se queda dentro, pierde un poco de velocidad y se endereza.
+    const to = Math.sign(k.lateral) * (hw - WALL_IN), d = track.dirs[k.idx], move = to - k.lateral;
+    k.x += -d.y * move;
+    k.y += d.x * move;
+    k.lateral = to;
+    k.speed *= 0.985;
+    const a = track.ang[k.idx], fwd = Math.cos(angleDiff(k.angle, a)) >= 0 ? a : a + Math.PI;
+    k.angle += angleDiff(fwd, k.angle) * 0.25;
+  }
+  const ground = groundAt(track, k.idx, clamp(k.lateral, -hw - 8, hw + 8));
+  if (k.air) {
+    k.vz -= GRAVITY * dt;
+    k.z += k.vz * dt;
+    if (k.z <= ground) {
+      k.z = ground;
+      k.vz = 0;
+      k.air = false;
+      race.events.push({ type: 'land', id: k.id, x: k.x, y: k.y });
+    }
+    return;
+  }
+  k.z = ground;
+  const step = (k.idx - prev + N) % N;
+  if (step === 0 || step > N / 2 || Math.abs(k.lateral) > hw || k.speed < 60) return;
+  for (const j of track.jumps) {
+    const at = (j - prev + N) % N;
+    if (at > 0 && at <= step) {
+      k.air = true;
+      k.vz = k.speed * JUMP_K;
+      race.events.push({ type: 'jump', id: k.id, x: k.x, y: k.y });
+      return;
+    }
+  }
+}
+
 function collideKarts(race) {
   const ks = race.karts;
   for (let i = 0; i < ks.length; i++) {
@@ -413,6 +496,7 @@ function collideKarts(race) {
       let dx = b.x - a.x, dy = b.y - a.y;
       let d = Math.hypot(dx, dy);
       if (d >= KART_R * 2) continue;
+      if (race.track.layers && !sameLevel(a, b)) continue; // uno pasa por encima del otro
       if (d < 1e-6) { dx = 1; dy = 0; d = 1e-6; }
       const ra = race.remote.has(a.id), rb = race.remote.has(b.id);
       if (ra && rb) continue;
@@ -428,7 +512,9 @@ function collideKarts(race) {
 }
 
 function hazardsAndPads(race, dt) {
-  const { n } = race.track;
+  const { n, layers } = race.track;
+  // En pistas con niveles: solo lo que está a tu altura, y nada mientras vuelas.
+  const touches = (k, o) => !layers || (!k.air && near3(k, o));
   for (const k of race.karts) {
     if (race.remote.has(k.id)) continue;
     k.padCd = Math.max(0, k.padCd - dt);
@@ -436,7 +522,7 @@ function hazardsAndPads(race, dt) {
     for (const p of race.pads) {
       let di = Math.abs(k.idx - p.idx);
       di = Math.min(di, n - di);
-      if (di <= 2 && Math.abs(k.lateral - p.lat) < 24 && k.spin === 0) {
+      if (di <= 2 && Math.abs(k.lateral - p.lat) < 24 && k.spin === 0 && touches(k, p)) {
         k.boost = Math.max(k.boost, PAD_BOOST);
         k.speed = Math.max(k.speed, MAX_SPEED * 1.05);
         if (k.padCd === 0) race.events.push({ type: 'pad', id: k.id, x: p.x, y: p.y });
@@ -446,6 +532,7 @@ function hazardsAndPads(race, dt) {
     const wasMud = k.inMud;
     k.inMud = false;
     for (const h of race.hazards) {
+      if (!touches(k, h)) continue;
       const dx = k.x - h.x, dy = k.y - h.y;
       const d = Math.hypot(dx, dy);
       if (h.kind === 'mud') {
@@ -489,7 +576,9 @@ export function stepRace(race, inputs, dt) {
   hazardsAndPads(race, dt);
 
   // Cajas, monedas y manchas solo las «toca» quien simula el kart (la víctima decide).
-  const reach = (o, r) => local.find((k) => (k.x - o.x) ** 2 + (k.y - o.y) ** 2 < (KART_R + r) ** 2);
+  const layers = race.track.layers;
+  const level = (k, o) => !layers || (!k.air && near3(k, o));
+  const reach = (o, r) => local.find((k) => (k.x - o.x) ** 2 + (k.y - o.y) ** 2 < (KART_R + r) ** 2 && level(k, o));
   for (const box of race.boxes) {
     if (!box.active) {
       box.timer -= dt;
@@ -515,7 +604,7 @@ export function stepRace(race, inputs, dt) {
       continue;
     }
     // Con el imán, las monedas de alrededor también vienen a ti.
-    const k = reach(c, 8) ?? local.find((q) => q.magnet > 0 && (q.x - c.x) ** 2 + (q.y - c.y) ** 2 < MAGNET_R ** 2);
+    const k = reach(c, 8) ?? local.find((q) => q.magnet > 0 && (q.x - c.x) ** 2 + (q.y - c.y) ** 2 < MAGNET_R ** 2 && level(q, c));
     if (k) {
       c.active = false;
       c.timer = 6;
@@ -527,7 +616,7 @@ export function stepRace(race, inputs, dt) {
     o.ttl -= dt;
     o.grace = Math.max(0, o.grace - dt);
     if (o.ttl <= 0) return false;
-    const k = local.find((q) => (q.x - o.x) ** 2 + (q.y - o.y) ** 2 < (KART_R + 10) ** 2 && q.spin === 0 && !(q.id === o.owner && o.grace > 0));
+    const k = local.find((q) => (q.x - o.x) ** 2 + (q.y - o.y) ** 2 < (KART_R + 10) ** 2 && q.spin === 0 && !(q.id === o.owner && o.grace > 0) && level(q, o));
     if (k) {
       spinOut(race, k);
       race.events.push({ type: 'oilHit', id: k.id, oil: o });
@@ -539,17 +628,22 @@ export function stepRace(race, inputs, dt) {
     r.ttl -= dt;
     if (r.ttl <= 0) return false;
     const target = race.karts.find((k) => k.id === r.target);
+    if (layers) {
+      // El cohete va pegado a la pista, en su nivel.
+      r.idx = nearest(race.track, r.x, r.y, r.idx ?? null, 30, r.z ?? null).i;
+      r.z = race.track.pts[r.idx].h;
+    }
     let aim;
     if (target) aim = { x: target.x, y: target.y };
     else {
-      r.idx = nearest(race.track, r.x, r.y, r.idx).i;
+      if (!layers) r.idx = nearest(race.track, r.x, r.y, r.idx).i;
       aim = race.track.pts[(r.idx + 8) % race.track.n];
     }
     const want = Math.atan2(aim.y - r.y, aim.x - r.x);
     r.angle += clamp(angleDiff(want, r.angle), -6 * dt, 6 * dt);
     r.x += Math.cos(r.angle) * ROCKET_SPEED * dt;
     r.y += Math.sin(r.angle) * ROCKET_SPEED * dt;
-    const hit = race.karts.find((k) => k.id !== r.owner && (k.x - r.x) ** 2 + (k.y - r.y) ** 2 < (KART_R + 8) ** 2);
+    const hit = race.karts.find((k) => k.id !== r.owner && (k.x - r.x) ** 2 + (k.y - r.y) ** 2 < (KART_R + 8) ** 2 && (!layers || near3(k, r)));
     if (hit) {
       // A un kart remoto lo hace girar su propio dispositivo; aquí solo explota.
       if (hit.spin === 0 && !race.remote.has(hit.id)) spinOut(race, hit);
@@ -558,5 +652,5 @@ export function stepRace(race, inputs, dt) {
     }
     return true;
   });
-  for (const k of local) updateProgress(race, k);
+  for (const k of local) updateProgress(race, k, dt);
 }
