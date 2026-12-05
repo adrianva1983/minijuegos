@@ -646,6 +646,7 @@ function drawMinimap(ctx, race, x, y, size) {
  * Crea un juego de karts con estas opciones (las que falten, como Derrape Total):
  * id, title, description, emoji, prefix (claves de guardado), tracks, cups, room (ruta de las salas online)
  * y render3d (función que crea el dibujo en 3D, o null para el dibujo plano).
+ * tracks3d y cups3d: circuitos y copas que se usan en vez de tracks y cups si el dibujo 3D arranca.
  */
 export function createKartGame(opts) {
   const c = { ...BASE, ...opts };
@@ -671,6 +672,8 @@ function startKart(root, { exit }) {
   const view = createCanvas(root);
   // Juego 3D: un solo dibujo WebGL para toda la sesión (null si no hay WebGL: se usa el plano).
   const r3d = cfg.render3d ? cfg.render3d(root) : null;
+  // Con 3D hay circuitos de más (la Copa Cometa); sin él, solo los de siempre.
+  if (r3d && cfg.tracks3d) cfg = { ...cfg, tracks: cfg.tracks3d, cups: cfg.cups3d };
   const input = createInput(root);
   const hud = createHud(root);
   const particles = createParticles(Math.random, 300);
@@ -1268,7 +1271,7 @@ function startKart(root, { exit }) {
   function showIntro() {
     showOverlay(root, {
       title: `${cfg.emoji} ${cfg.title}`,
-      text: '3 copas de 3 circuitos contra 5 rivales, en Fácil, Normal o Difícil.\nEl 1.º suma 15 puntos, el 2.º 12, el 3.º 10…\nDerrapa en las curvas para coger turbo.',
+      text: `${cfg.cups.length} copas de 3 circuitos contra 5 rivales, en Fácil, Normal o Difícil.\nEl 1.º suma 15 puntos, el 2.º 12, el 3.º 10…\nDerrapa en las curvas para coger turbo.`,
       buttons: [
         { label: '¡A correr!', onClick: openCups },
         { label: '⏱ Contrarreloj', onClick: openTrial },

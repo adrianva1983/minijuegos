@@ -1,5 +1,5 @@
 // Reglas de «Derrape Total»: pista, física de los karts, vueltas, objetos y clasificación. Sin dibujo.
-import { TRACKS } from './tracks.js';
+import { TRACKS_3D } from './tracks.js';
 import { clamp, angleDiff, makeRng } from '../../core/math.js';
 import { groundAt } from './track-geo.js';
 
@@ -191,7 +191,7 @@ export const pointAt = (track, i, lateral) => {
 export function createRace({ def = null, trackIndex = 0, seed = 1, laps = LAPS, playerId = 0, names = KART_NAMES, difficulty = 'normal', trial = false, items = 'all', look = null, kartType = 'classic' } = {}) {
   if (trial) names = [names[playerId] ?? KART_NAMES[0]], playerId = 0;
   const level = DIFFICULTIES[difficulty] ?? DIFFICULTIES.normal;
-  const track = buildTrack(def ?? TRACKS[trackIndex % TRACKS.length]);
+  const track = buildTrack(def ?? TRACKS_3D[trackIndex % TRACKS_3D.length]);
   const rng = makeRng(seed);
   const hw = track.halfWidth;
   // Parrilla: 2 columnas detrás de la meta. El jugador sale en 5.º lugar.

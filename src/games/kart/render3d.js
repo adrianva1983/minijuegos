@@ -20,10 +20,11 @@ const FOG_NEAR = 520, FOG_FAR = 2300;
 const SKY_R = 2000; // radio del cilindro de colinas lejanas
 const SKY_H = 640; // alto del cilindro (el horizonte queda en medio)
 // Altura de las colinas que se levantan lejos de la pista, por tema (negativo: el suelo cae, islas en el cielo).
-const HILLS = { meadow: 70, desert: 45, neon: 0, snow: 120, beach: 22, volcano: 110, jungle: 90, night: 60, sky: -170 };
+const HILLS = { meadow: 70, desert: 45, neon: 0, snow: 120, beach: 22, volcano: 110, jungle: 90, night: 60, sky: -170, canyon: 170, harbor: -20, tower: 80 };
 const MUD_COL = { meadow: ['#6b4a2b', '#8a6440', '#4e3520'], desert: ['#c48a3f', '#dba55a', '#9c6a2c'], neon: ['#173a73', '#2a62b8', '#38f9d7'],
   snow: ['#9fd3f0', '#e3f6ff', '#6fb3dc'], beach: ['#2f9ed8', '#8fe0f8', '#1f7fb5'], volcano: ['#ff5a1f', '#ffc04d', '#b3260f'],
-  jungle: ['#5a4a2a', '#7d6a3e', '#3e3018'], night: ['#1c2b52', '#3b5998', '#c5d3ff'], sky: ['#8fa6d9', '#d5e0ff', '#6f86c4'] };
+  jungle: ['#5a4a2a', '#7d6a3e', '#3e3018'], night: ['#1c2b52', '#3b5998', '#c5d3ff'], sky: ['#8fa6d9', '#d5e0ff', '#6f86c4'],
+    canyon: ['#8a4a2a', '#a8643c', '#6a351c'], harbor: ['#2f9ed8', '#8fe0f8', '#1f7fb5'], tower: ['#4a3a5a', '#6a5a7a', '#2e2440'] };
 // Motitas del suelo por tema: [color, tamaño].
 const SPECKS = {
   meadow: [['rgba(20,80,20,0.25)', 6], ['#fff6a8', 4], ['#ffffff', 4], ['#ff8fb1', 4]],
@@ -34,6 +35,9 @@ const SPECKS = {
   jungle: [['rgba(10,60,20,0.32)', 8], ['rgba(120,200,80,0.3)', 7], ['#ff5c8a', 4], ['#ffd54f', 4]],
   night: [['rgba(0,0,0,0.25)', 7], ['rgba(120,170,255,0.25)', 5], ['#e8f08a', 3]],
   sky: [['rgba(160,140,220,0.18)', 12], ['rgba(255,255,255,0.85)', 10]],
+  canyon: [['rgba(90,30,10,0.3)', 7], ['rgba(255,220,180,0.35)', 5], ['rgba(60,20,10,0.25)', 9]],
+  harbor: [['rgba(255,255,255,0.55)', 6], ['rgba(20,80,140,0.3)', 9]],
+  tower: [['rgba(20,60,20,0.3)', 6], ['#ffd54f', 4], ['#ff8fb1', 4], ['#ffffff', 4]],
   neon: [],
 };
 
@@ -596,8 +600,14 @@ export function createRenderer3d(container) {
         const x = rng() * 1024, y = 20 + rng() * 60, w = (30 + rng() * 40) * 2.5 / K;
         g.beginPath(); g.ellipse(x, y, w, w * 0.3, 0, 0, Math.PI * 2); g.ellipse(x + w * 0.5, y - w * 0.15, w * 0.55, w * 0.3, 0, 0, Math.PI * 2); g.fill();
       }
+    } else if (theme.kind === 'tower') {
+      // Sol de atardecer grande y bajo
+      g.fillStyle = 'rgba(255,220,140,0.35)';
+      disc(420, 100, 46);
+      g.fillStyle = '#ffe9a8';
+      disc(420, 100, 30);
     } else if (theme.kind !== 'neon') {
-      g.fillStyle = theme.kind === 'desert' ? '#fff3c4' : theme.kind === 'snow' ? '#fffbe6' : '#ffffff';
+      g.fillStyle = theme.kind === 'desert' || theme.kind === 'canyon' ? '#fff3c4' : theme.kind === 'snow' ? '#fffbe6' : '#ffffff';
       disc(300, 40, 14);
     }
     // Volcán al fondo
@@ -612,7 +622,7 @@ export function createRenderer3d(container) {
       g.restore();
     }
     // Dos capas de colinas (en la playa, la de delante es el mar; en el cielo, nubes)
-    const layers = theme.kind === 'beach' ? [[0, 0.9, 3], [1, 0.12, 9]]
+    const layers = theme.kind === 'beach' || theme.kind === 'harbor' ? [[0, 0.9, 3], [1, 0.12, 9]]
       : theme.kind === 'sky' ? [[0, 0.7, 11], [1, 0.4, 17]] : [[0, 1, 3], [1, 0.62, 5]];
     for (const [layer, amp, freq] of layers) {
       g.fillStyle = theme.hills[layer];

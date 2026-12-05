@@ -124,7 +124,7 @@ function buildTexture(track) {
       g.ellipse(x, y, 10 + r * 12, 6 + r * 6, 0, 0, Math.PI * 2);
       g.fill();
     }
-  } else {
+  } else if (theme.kind === 'neon') {
     g.strokeStyle = 'rgba(56,249,215,0.22)';
     g.lineWidth = 3;
     for (let x = Math.floor(b.minX / 128) * 128; x < b.maxX; x += 128) { g.beginPath(); g.moveTo(x, b.minY); g.lineTo(x, b.maxY); g.stroke(); }
@@ -226,7 +226,8 @@ function buildTexture(track) {
   // Barro (prado), arena movediza (desierto) o charco (neón)
   const mudCol = { meadow: ['#6b4a2b', '#8a6440', '#4e3520'], desert: ['#c48a3f', '#dba55a', '#9c6a2c'], neon: ['#173a73', '#2a62b8', '#38f9d7'],
     snow: ['#9fd3f0', '#e3f6ff', '#6fb3dc'], beach: ['#2f9ed8', '#8fe0f8', '#1f7fb5'], volcano: ['#ff5a1f', '#ffc04d', '#b3260f'],
-    jungle: ['#5a4a2a', '#7d6a3e', '#3e3018'], night: ['#1c2b52', '#3b5998', '#c5d3ff'], sky: ['#8fa6d9', '#d5e0ff', '#6f86c4'] }[theme.kind];
+    jungle: ['#5a4a2a', '#7d6a3e', '#3e3018'], night: ['#1c2b52', '#3b5998', '#c5d3ff'], sky: ['#8fa6d9', '#d5e0ff', '#6f86c4'],
+    canyon: ['#8a4a2a', '#a8643c', '#6a351c'], harbor: ['#2f9ed8', '#8fe0f8', '#1f7fb5'], tower: ['#4a3a5a', '#6a5a7a', '#2e2440'] }[theme.kind];
   for (const [f, l, kind] of track.hazardDefs) {
     if (kind !== 'mud') continue;
     onTrack(Math.floor(n * f), l * hw, () => {
@@ -260,7 +261,7 @@ export const DECOR = loadSheet('./decor.webp');
 export const DECOR_F = [[0, 0, 171, 200], [173, 0, 153, 200], [328, 70, 200, 130], [530, 34, 200, 166], [732, 0, 137, 200], [871, 0, 169, 200], [1042, 51, 200, 149], [1244, 41, 200, 159], [1446, 0, 79, 200], [1527, 0, 138, 200], [1667, 0, 162, 200], [1831, 59, 200, 141]];
 export const ITEMS = loadSheet('./items.webp');
 export const ITEM_F = { tires: [0, 0, 118, 160], barrel: [120, 0, 100, 160], cone: [222, 0, 139, 160], concrete: [363, 56, 160, 104], box: [525, 0, 142, 160], rocket: [669, 70, 160, 90], coin: [831, 3, 160, 157], oil: [993, 21, 160, 139] };
-export const BLOCK_OF = { meadow: 'tires', desert: 'barrel', neon: 'concrete', snow: 'tires', beach: 'barrel', volcano: 'concrete', jungle: 'box', night: 'tires', sky: 'box' };
+export const BLOCK_OF = { meadow: 'tires', desert: 'barrel', neon: 'concrete', snow: 'tires', beach: 'barrel', volcano: 'concrete', jungle: 'box', night: 'tires', sky: 'box', canyon: 'barrel', harbor: 'box', tower: 'concrete' };
 /** Decorado de cada tema: fotograma, altura en el mundo y peso al sortear. */
 const DECOR_SET = {
   meadow: [[0, 120, 5], [1, 145, 4], [2, 42, 3], [3, 48, 2]],
@@ -272,6 +273,9 @@ const DECOR_SET = {
   jungle: [[5, 160, 5], [2, 50, 4], [0, 130, 3], [5, 110, 2]],
   night: [[1, 160, 6], [1, 120, 3], [3, 50, 2], [2, 40, 2]],
   sky: [[2, 44, 3], [5, 130, 2], [0, 110, 1]],
+  canyon: [[6, 75, 5], [3, 55, 3], [7, 40, 3], [4, 100, 1]],
+  harbor: [[5, 150, 4], [3, 45, 3], [2, 40, 2]],
+  tower: [[1, 140, 4], [0, 120, 3], [3, 50, 2]],
 };
 
 /** Dibuja el fotograma f de una hoja con la base en (x, y) y altura h (px de pantalla). */

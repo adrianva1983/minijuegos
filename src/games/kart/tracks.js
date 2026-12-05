@@ -117,3 +117,60 @@ export const CUPS = [
   { name: 'Copa Luna', emoji: '🌙', tracks: [3, 4, 5] },
   { name: 'Copa Estrella', emoji: '⭐', tracks: [6, 7, 8] },
 ];
+
+// Copa Cometa: circuitos a varios niveles, solo para Derrape Total 3D.
+// layers: la altura cuenta (cuestas, puentes); walls: tramos con muro; jumps: rampas.
+const CANYON = {
+  name: 'Cañón del Eco',
+  halfWidth: 70,
+  layers: true,
+  // Ocho: cruza por abajo hacia 1/4 de vuelta y por el puente (con muros) hacia 3/4.
+  points: [[2800, 1000, 75], [2701, 576, 48], [2419, 400, 26], [1997, 576, 10], [1500, 1000, 5], [1003, 1424, 10], [581, 1600, 26], [299, 1424, 48], [200, 1000, 75], [299, 576, 102], [581, 400, 124], [1003, 576, 140], [1500, 1000, 145], [1997, 1424, 140], [2419, 1600, 124], [2701, 1424, 102]],
+  walls: [[0.58, 0.92]],
+  pads: [[0.1, 0.4], [0.36, -0.4], [0.6, 0.4], [0.86, -0.4]],
+  hazards: [[0.16, -0.5, 'block'], [0.32, 0.5, 'mud'], [0.46, 0, 'block'], [0.54, -0.5, 'mud'], [0.66, 0.5, 'block'], [0.9, 0.45, 'mud']],
+  theme: {
+    kind: 'canyon', sky: ['#ff8c5a', '#ffd9b0'], hills: ['#b5523b', '#8f3b2a'],
+    grass: ['#c8714a', '#bf6943'], road: '#6b5a55', roadEdge: '#584843', kerb: ['#ffffff', '#d84315'], fog: '#ffd9b0',
+  },
+};
+
+const HARBOR = {
+  name: 'Puerto Rampa',
+  halfWidth: 72,
+  layers: true,
+  points: [[300, 600, 15], [900, 520, 15], [1500, 500, 15], [2100, 520, 15], [2650, 600, 20], [3000, 900, 30], [2900, 1300, 30], [2500, 1350, 25], [2250, 1650, 20], [1700, 1700, 15], [1100, 1700, 15], [550, 1650, 15], [220, 1300, 15], [180, 900, 15]],
+  jumps: [0.1, 0.22, 0.68],
+  pads: [[0.34, 0.4], [0.5, -0.4], [0.78, 0.4], [0.9, -0.4]],
+  hazards: [[0.28, 0.5, 'block'], [0.4, -0.5, 'mud'], [0.46, 0.45, 'block'], [0.58, -0.45, 'block'], [0.84, 0.5, 'mud'], [0.94, -0.45, 'block']],
+  theme: {
+    kind: 'harbor', sky: ['#3ba7e8', '#d6f1ff'], hills: ['#5f8fa8', '#3f6d85'],
+    grass: ['#2f8fd0', '#2b86c4'], road: '#8a6a4a', roadEdge: '#6e5238', kerb: ['#ffd54f', '#37474f'], fog: '#d6f1ff',
+  },
+};
+
+// Dos vueltas de espiral (radio 270, sube 19 cada octavo de vuelta), cruza por arriba y baja.
+const SPIRAL = Array.from({ length: 16 }, (_, k) => {
+  const a = Math.PI + (k * Math.PI) / 4;
+  return [1500 + 270 * Math.cos(a), 1250 + 270 * Math.sin(a), 10 + 19 * k];
+});
+const TOWER = {
+  name: 'Torre Espiral',
+  halfWidth: 66,
+  layers: true,
+  points: [[300, 1900, 10], [800, 1900, 10], [1150, 1800, 10], [1230, 1550, 10], ...SPIRAL, [1190, 900, 300], [1000, 600, 280], [650, 520, 255], [400, 780, 228], [380, 1250, 195], [450, 1650, 165], [500, 1900, 145], [520, 2200, 118], [350, 2450, 88], [50, 2450, 60], [-100, 2200, 35], [0, 1950, 15]]
+    .map(([x, y, h]) => [Math.round(x * 0.9), Math.round(y * 0.9), h]),
+  walls: [[0.19, 0.93]],
+  pads: [[0.08, 0.4], [0.62, -0.4], [0.76, 0.4], [0.88, -0.4]],
+  hazards: [[0.1, -0.5, 'mud'], [0.6, 0.5, 'block'], [0.68, -0.45, 'mud'], [0.72, 0.45, 'block'], [0.84, -0.5, 'block'], [0.92, 0.45, 'mud']],
+  theme: {
+    kind: 'tower', sky: ['#ff7e5f', '#feb47b'], hills: ['#7b4f8f', '#5a3a70'],
+    grass: ['#6b8f5a', '#62844f'], road: '#4b4660', roadEdge: '#3b3650', kerb: ['#ffcf3f', '#7e57c2'], fog: '#ffc29a',
+  },
+};
+
+/** Circuitos de Derrape Total 3D: los 9 de siempre (mismos índices) y los de la Copa Cometa. */
+export const TRACKS_3D = [...TRACKS, CANYON, HARBOR, TOWER];
+
+/** Copas de Derrape Total 3D. needs3d: solo aparece si hay WebGL. */
+export const CUPS_3D = [...CUPS, { name: 'Copa Cometa', emoji: '☄️', tracks: [9, 10, 11], needs3d: true }];
