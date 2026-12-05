@@ -1,5 +1,5 @@
 // Salas online de Derrape Total sobre Firebase Realtime Database.
-// Estructura de kart/{CÓDIGO} (reglas en database.rules.json):
+// Estructura de {ruta}/{CÓDIGO}, con ruta kart (Derrape Total) o kart3d (Derrape Total 3D); reglas en database.rules.json:
 //   meta     { host, state: 'lobby' | 'racing', track, diff, seed, startAt, race, at }  (solo el anfitrión)
 //   slots/n  uid de quien ocupa el kart n (0 = anfitrión)
 //   players/{uid} { name, slot }
@@ -25,9 +25,9 @@ async function connect() {
   return { ...rt, serverNow: () => Date.now() + offset, stopOffset };
 }
 
-function makeRoom(c, code, slot, isHost) {
+function makeRoom(c, code, slot, isHost, path) {
   const { db, D, uid } = c;
-  const base = `kart/${code}`;
+  const base = `${path}/${code}`;
   const r = (p = '') => D.ref(db, p ? `${base}/${p}` : base);
   const unsubs = [c.stopOffset];
   const ownFx = new Set();
@@ -94,14 +94,14 @@ function makeRoom(c, code, slot, isHost) {
 }
 
 /** Crea una sala nueva y entra como anfitrión (kart 0). */
-export async function createRoom(name) {
+export async function createRoom(name, path = 'kart') {
   const c = await connect();
   const { db, D, uid } = c;
   for (let i = 0; i < 8; i++) {
     const code = makeCode();
-    const meta = (await D.get(D.ref(db, `kart/${code}/meta`))).val();
+    const meta = (await D.get(D.ref(db, `${path}/${code}/meta`))).val();
     if (meta && c.serverNow() - (meta.at ?? 0) < STALE) continue;
-    const ref = D.ref(db, `kart/${code}`);
+    const ref = D.ref(db, `${path}/${code}`);
     // Si otro la acaba de crear con el mismo código, las reglas lo rechazan: se prueba otro código.
     const ok = await D.set(ref, {
       meta: { host: uid, state: 'lobby', track: 0, seed: 0, startAt: 0, race: 0, at: D.serverTimestamp() },
@@ -110,17 +110,17 @@ export async function createRoom(name) {
     }).then(() => true, () => false);
     if (!ok) continue;
     await D.onDisconnect(ref).remove();
-    return makeRoom(c, code, 0, true);
+    return makeRoom(c, code, 0, true, path);
   }
   throw fail('busy');
 }
 
 /** Entra en una sala por su código. Lanza Error con code: bad-code | no-room | full | offline. */
-export async function joinRoom(code, name) {
+export async function joinRoom(code, name, path = 'kart') {
   if (!CODE_RE.test(code)) throw fail('bad-code');
   const c = await connect();
   const { db, D, uid } = c;
-  const base = `kart/${code}`;
+  const base = `${path}/${code}`;
   const meta = (await D.get(D.ref(db, `${base}/meta`))).val();
   if (!meta || c.serverNow() - (meta.at ?? 0) > STALE) throw fail('no-room');
   for (let tries = 0; tries < 6; tries++) {
@@ -144,7 +144,7 @@ export async function joinRoom(code, name) {
       await D.remove(D.ref(db, `${base}/slots/${n}`)).catch(() => {});
       throw e;
     }
-    return makeRoom(c, code, n, false);
+    return makeRoom(c, code, n, false, path);
   }
   throw fail('full');
 }

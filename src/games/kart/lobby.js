@@ -103,7 +103,7 @@ export function showOnlineMenu(root, { name, code = '', onCreate, onJoin, onBack
  * Sala de espera. Se actualiza con update(players, meta).
  * El anfitrión elige circuito y empieza; los demás esperan.
  */
-export function showLobby(root, { room, track, onTrack, difficulties, difficulty, onDifficulty, onStart, onLeave }) {
+export function showLobby(root, { room, track, tracks = TRACKS, game = 'kart', title = 'Derrape Total', onTrack, difficulties, difficulty, onDifficulty, onStart, onLeave }) {
   const c = card(root, `Sala ${room.code}`);
   c.h.classList.add('lobby-title');
   const share = para('Pasa el código a tus amigos: entran en 🌐 Carrera online → Unirme.');
@@ -112,10 +112,10 @@ export function showLobby(root, { room, track, onTrack, difficulties, difficulty
   const info = para('');
   const row = document.createElement('div');
   row.className = 'overlay-buttons';
-  const link = `${location.origin}${location.pathname}?sala=${room.code}#kart`;
+  const link = `${location.origin}${location.pathname}?sala=${room.code}#${game}`;
   const copy = button('🔗 Compartir enlace', false, async () => {
     try {
-      if (navigator.share) await navigator.share({ title: 'Derrape Total', text: `¡Echamos una carrera! Sala ${room.code}`, url: link });
+      if (navigator.share) await navigator.share({ title, text: `¡Echamos una carrera! Sala ${room.code}`, url: link });
       else {
         await navigator.clipboard.writeText(link);
         copy.textContent = '✓ Enlace copiado';
@@ -124,11 +124,11 @@ export function showLobby(root, { room, track, onTrack, difficulties, difficulty
   });
   let trackIdx = track;
   const trackBtn = button('', false, () => {
-    trackIdx = (trackIdx + 1) % TRACKS.length;
+    trackIdx = (trackIdx + 1) % tracks.length;
     paintTrack();
     onTrack?.(trackIdx);
   });
-  const paintTrack = () => { trackBtn.textContent = `Circuito: ${TRACKS[trackIdx].name} ▸`; };
+  const paintTrack = () => { trackBtn.textContent = `Circuito: ${tracks[trackIdx].name} ▸`; };
   paintTrack();
   // Dificultad de los pilotos de la máquina: la elige el anfitrión.
   const diffIds = Object.keys(difficulties ?? {});
