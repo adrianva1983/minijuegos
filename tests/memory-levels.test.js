@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createLevel, flip, settle, tick, missionProgress, missionText, levelStars, levelPoints, SPECIAL_EMOJI,
+  createLevel, flip, settle, tick, missionProgress, missionText, levelStars, levelPoints, SPECIAL_EMOJI, SEC_PER_MOVE,
 } from '../src/games/memory/level-logic.js';
 
 const SYMS = ['🐮', '🐷', '🐔', '🐑', '🐴', '🐰', '🦆', '🐐', '🍎', '🍐', '🌽', '🥕'];
@@ -334,4 +334,72 @@ test('estrellas del duelo: ganar, misión y ventaja', () => {
   solveAll(g); // 9-0 sin fallar
   assert.equal(g.status, 'won');
   assert.equal(levelStars(g), 3);
+});
+
+// ---------- Los 15 niveles, comprobados con bots ----------
+import { LEVELS, WORLDS, worldStart } from '../src/games/memory/levels.js';
+import { playLevel } from './memory-bot.js';
+
+const SEEDS = 200;
+const rate = (def, brain) => {
+  let w = 0;
+  for (let s = 1; s <= SEEDS; s++) if (playLevel(def, s * 7919 + 13, brain).status === 'won') w++;
+  return w / SEEDS;
+};
+const label = (i) => `${LEVELS[i].world + 1}-${i - worldStart(LEVELS[i].world) + 1} ${LEVELS[i].name}`;
+
+test('estructura: 15 niveles, 3 mundos de 5, duelos impares al final de cada mundo', () => {
+  assert.equal(LEVELS.length, 15);
+  assert.deepEqual(WORLDS.map((w) => w.need), [0, 6, 18]);
+  LEVELS.forEach((l, i) => {
+    assert.equal(l.world, Math.floor(i / 5), label(i));
+    assert.equal(!!l.rival, i % 5 === 4, label(i));
+    assert.ok(l.symbols.length >= l.pairs && new Set(l.symbols).size === l.symbols.length, label(i));
+    assert.ok((l.specials.joker ?? 0) <= 1, label(i));
+    if (l.rival) {
+      assert.equal(l.pairs % 2, 1, label(i));
+      assert.ok(['combo', 'noSlip'].includes(l.mission.type), label(i));
+    } else {
+      assert.ok((l.limit.moves ?? 0) > 0 || (l.limit.time ?? 0) > 0, label(i));
+      assert.ok(l.par > 0 && (l.limit.moves == null || l.par <= l.limit.moves), label(i));
+    }
+    // La misión es posible: la racha no pasa de los grupos y lo que sobra cabe en el límite
+    if (l.mission.type === 'combo') assert.ok(l.mission.n <= l.pairs, label(i));
+    if (l.mission.type === 'spare') assert.ok(l.mission.n < l.limit.moves - l.pairs, label(i));
+    if (l.mission.type === 'fast') assert.ok(l.mission.n < l.limit.time, label(i));
+  });
+  assert.equal(new Set(LEVELS.filter((l) => l.rival).map((l) => l.rival.id)).size, 3);
+});
+
+test('nada es imposible: el límite de las parejas cubre el peor tablero con memoria perfecta (2n − 1 + lupas + bombas)', () => {
+  LEVELS.forEach((l, i) => {
+    if (l.rival || l.group !== 2) return;
+    const worst = 2 * l.pairs - 1 + (l.specials.lupa ?? 0) + (l.specials.bomb ?? 0);
+    if (l.limit.moves != null) assert.ok(l.limit.moves >= worst, `${label(i)}: ${l.limit.moves} < ${worst}`);
+    else assert.ok(l.limit.time >= worst * SEC_PER_MOVE, `${label(i)}: ${l.limit.time} s < ${worst * SEC_PER_MOVE} s`);
+  });
+});
+
+test('nada es imposible: con memoria perfecta se superan todos los tableros de cada nivel normal', () => {
+  LEVELS.forEach((l, i) => {
+    if (!l.rival) assert.equal(rate(l, 'perfect'), 1, label(i));
+  });
+});
+
+test('un buen jugador supera al menos el 70 % de los tableros de cada nivel normal', () => {
+  LEVELS.forEach((l, i) => {
+    if (!l.rival) assert.ok(rate(l, 'good') >= 0.7, `${label(i)}: ${rate(l, 'good')}`);
+  });
+});
+
+test('en los duelos, la memoria perfecta gana al menos el 85 %', () => {
+  LEVELS.forEach((l, i) => {
+    if (l.rival) assert.ok(rate(l, 'perfect') >= 0.85, `${label(i)}: ${rate(l, 'perfect')}`);
+  });
+});
+
+test('un despistado pierde al menos el 80 % desde el nivel 1-2, duelos incluidos', () => {
+  LEVELS.forEach((l, i) => {
+    if (i >= 1) assert.ok(rate(l, 'forgetful') <= 0.2, `${label(i)}: gana ${rate(l, 'forgetful')}`);
+  });
 });
