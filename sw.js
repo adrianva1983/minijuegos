@@ -37,6 +37,7 @@ const ASSETS = [
   'src/games/catch/logic.js',
   'src/games/catch/level-logic.js',
   'src/games/catch/levels.js',
+  'src/games/catch/boss-draw.js',
   'src/games/slide/game.js',
   'src/games/slide/logic.js',
   'src/games/kart/game.js',

@@ -58,7 +58,7 @@ export const LEVELS = [
   { ...W3, name: 'Medianoche', seed: 304, guard: 0.45, target: 50, every: 0.5, speed: 345, bomb: 0.26, kinds: { normal: 2, lemon: 2, grape: 2, coconut: 2, melon: 1 },
     waves: { cada: 6, tipos: { lluvia: 1, rafaga: 2, cortina: 2 } }, mission: { type: 'nomiss' } },
   { ...W3, name: 'El Búho Brujo', seed: 305, target: 0, every: 3.5, speed: 315, bomb: 0,
-    boss: { kind: 'buho', hp: 36, every: 0.55, patterns: ['lluvia', 'lluvia', 'rafaga', 'abanico', 'cortina', 'espiral'], guard: 0.45 },
+    boss: { kind: 'buho', hp: 36, every: 0.45, patterns: ['lluvia', 'lluvia', 'rafaga', 'abanico', 'cortina', 'espiral'], guard: 0.6 },
     mission: { type: 'nobomb' } },
 ];
 
