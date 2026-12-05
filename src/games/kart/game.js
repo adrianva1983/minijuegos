@@ -114,8 +114,8 @@ function drawLapTimes(ctx, k, now, x, y, record) {
 }
 
 // Polvo al salirse de la pista y salpicaduras en el barro, según el tema del circuito
-const DUST = { meadow: ['#7cb342', '#8a6440'], desert: ['#e9c46a', '#e9c46a'], neon: ['#38f9d7', '#38f9d7'], snow: ['#ffffff', '#cfe6ff'], beach: ['#f6dfa4', '#fff3d1'], volcano: ['#6b5a55', '#ff7a2f'] };
-const SPLASH = { meadow: '#6b4a2b', desert: '#c48a3f', neon: '#5cb8ff', snow: '#bfe6ff', beach: '#4fc3f7', volcano: '#ff7a2f' };
+const DUST = { meadow: ['#7cb342', '#8a6440'], desert: ['#e9c46a', '#e9c46a'], neon: ['#38f9d7', '#38f9d7'], snow: ['#ffffff', '#cfe6ff'], beach: ['#f6dfa4', '#fff3d1'], volcano: ['#6b5a55', '#ff7a2f'], jungle: ['#4caf50', '#7d6a3e'], night: ['#2e5a3c', '#9fb4ff'], sky: ['#ffffff', '#e3ebfb'] };
+const SPLASH = { meadow: '#6b4a2b', desert: '#c48a3f', neon: '#5cb8ff', snow: '#bfe6ff', beach: '#4fc3f7', volcano: '#ff7a2f', jungle: '#7d6a3e', night: '#9fb4ff', sky: '#ffffff' };
 
 const KMH = 0.4; // unidades del mundo por segundo -> km/h que se muestran (300 -> 120 km/h)
 const GAUGE_MAX = 200;
@@ -273,7 +273,7 @@ function drawMinimap(ctx, race, x, y, size) {
 export default {
   id: 'kart',
   title: 'Derrape Total',
-  description: 'Carreras de karts: 2 copas, 6 circuitos, 3 dificultades y contrarreloj contra tu fantasma. Corre online con amigos.',
+  description: 'Carreras de karts: 3 copas, 9 circuitos, 3 dificultades y contrarreloj contra tu fantasma. Corre online con amigos.',
   emoji: '🏎️',
   start(root, { exit }) {
     const view = createCanvas(root);
@@ -809,7 +809,7 @@ export default {
     function showIntro() {
       showOverlay(root, {
         title: '🏎️ Derrape Total',
-        text: '2 copas de 3 circuitos contra 5 rivales, en Fácil, Normal o Difícil.\nEl 1.º suma 15 puntos, el 2.º 12, el 3.º 10…\nDerrapa en las curvas para coger turbo.',
+        text: '3 copas de 3 circuitos contra 5 rivales, en Fácil, Normal o Difícil.\nEl 1.º suma 15 puntos, el 2.º 12, el 3.º 10…\nDerrapa en las curvas para coger turbo.',
         buttons: [
           { label: '¡A correr!', onClick: openCups },
           { label: '⏱ Contrarreloj', onClick: openTrial },

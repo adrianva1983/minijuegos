@@ -73,10 +73,46 @@ export const TRACKS = [
       grass: ['#3a302e', '#332a28'], road: '#55505a', roadEdge: '#433f48', kerb: ['#ffb300', '#1f1b1b'], fog: '#c2552c',
     },
   },
+  {
+    name: 'Selva Esmeralda',
+    halfWidth: 70,
+    points: [[500, 400], [1200, 300], [1700, 600], [2300, 450], [2600, 900], [2200, 1300], [2500, 1800], [1900, 2100], [1400, 1800], [900, 2100], [400, 1800], [600, 1300], [300, 900]],
+    pads: [[0.08, -0.4], [0.4, 0.4], [0.68, -0.4], [0.86, 0.4]],
+    hazards: [[0.15, 0.5, 'mud'], [0.3, -0.5, 'block'], [0.47, 0.45, 'block'], [0.62, -0.45, 'mud'], [0.74, 0.5, 'block'], [0.92, -0.45, 'mud']],
+    theme: {
+      kind: 'jungle', sky: ['#2f9e8f', '#d4f5d0'], hills: ['#2e7d4f', '#1b5e3a'],
+      grass: ['#2f8f3a', '#2a8235'], road: '#6b5a48', roadEdge: '#56473a', kerb: ['#ffd54f', '#2e7d32'], fog: '#bfe8c8',
+    },
+  },
+  {
+    name: 'Bosque de la Luna',
+    halfWidth: 68,
+    points: [[600, 350], [1500, 300], [2200, 550], [2400, 1100], [1900, 1300], [1500, 1100], [1100, 1300], [1300, 1750], [2000, 1800], [2300, 2300], [1500, 2500], [700, 2350], [350, 1800], [600, 1300], [300, 800]]
+      .map(([x, y]) => [Math.round(x * 0.88), Math.round(y * 0.88)]),
+    pads: [[0.06, 0.4], [0.36, -0.4], [0.64, 0.4], [0.9, -0.4]],
+    hazards: [[0.14, -0.5, 'block'], [0.3, 0.5, 'mud'], [0.45, 0, 'block'], [0.6, -0.5, 'mud'], [0.72, 0.5, 'block'], [0.95, 0.45, 'mud']],
+    theme: {
+      kind: 'night', sky: ['#070b24', '#2b3a73'], hills: ['#1c2a4f', '#111a36'],
+      grass: ['#1f3b2c', '#1b3527'], road: '#474a5c', roadEdge: '#363849', kerb: ['#e8eaf6', '#5c6bc0'], fog: '#2b3a73',
+    },
+  },
+  {
+    name: 'Islas del Cielo',
+    halfWidth: 74,
+    points: [[500, 500], [1500, 350], [2500, 450], [2800, 1000], [2300, 1400], [1700, 1250], [1200, 1500], [1500, 1900], [2400, 2000], [2200, 2500], [1200, 2600], [400, 2300], [250, 1500], [600, 1000]]
+      .map(([x, y]) => [Math.round(x * 0.8), Math.round(y * 0.8)]),
+    pads: [[0.05, 0.4], [0.18, -0.4], [0.33, -0.4], [0.6, 0.4], [0.86, -0.4]],
+    hazards: [[0.14, -0.5, 'mud'], [0.29, 0.5, 'block'], [0.44, -0.45, 'block'], [0.65, -0.45, 'mud'], [0.73, 0.5, 'block'], [0.95, 0.5, 'block']],
+    theme: {
+      kind: 'sky', sky: ['#6a5acd', '#ffc3a0'], hills: ['#ffffff', '#f3e5f5'],
+      grass: ['#eef3ff', '#e3ebfb'], road: '#7a6f8f', roadEdge: '#625874', kerb: ['#ffb74d', '#ffffff'], fog: '#ffd9c4',
+    },
+  },
 ];
 
 /** Copas: tres circuitos cada una (índices de TRACKS). */
 export const CUPS = [
   { name: 'Copa Sol', emoji: '☀️', tracks: [0, 1, 2] },
   { name: 'Copa Luna', emoji: '🌙', tracks: [3, 4, 5] },
+  { name: 'Copa Estrella', emoji: '⭐', tracks: [6, 7, 8] },
 ];

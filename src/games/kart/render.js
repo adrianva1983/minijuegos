@@ -96,6 +96,34 @@ function buildTexture(track) {
       }
       g.stroke();
     }
+  } else if (theme.kind === 'jungle') {
+    // Hojarasca, helechos y alguna flor tropical
+    for (let i = 0; i < area / 800; i++) {
+      const x = b.minX + rng() * (b.maxX - b.minX), y = b.minY + rng() * (b.maxY - b.minY);
+      const r = rng();
+      g.fillStyle = r < 0.55 ? 'rgba(10,60,20,0.32)' : r < 0.85 ? 'rgba(120,200,80,0.3)' : r < 0.94 ? '#ff5c8a' : '#ffd54f';
+      g.beginPath();
+      g.ellipse(x, y, r < 0.85 ? 8 : 4, r < 0.85 ? 3 : 4, rng() * Math.PI, 0, Math.PI * 2);
+      g.fill();
+    }
+  } else if (theme.kind === 'night') {
+    // Hierba oscura con setas y luciérnagas
+    for (let i = 0; i < area / 1000; i++) {
+      const x = b.minX + rng() * (b.maxX - b.minX), y = b.minY + rng() * (b.maxY - b.minY);
+      const r = rng();
+      g.fillStyle = r < 0.7 ? 'rgba(0,0,0,0.25)' : r < 0.9 ? 'rgba(120,170,255,0.25)' : r < 0.96 ? '#e8f08a' : '#ff8a80';
+      g.fillRect(x, y, r < 0.7 ? 7 : 4, r < 0.7 ? 5 : 4);
+    }
+  } else if (theme.kind === 'sky') {
+    // Suelo de nubes: bultos blancos y sombras lilas
+    for (let i = 0; i < area / 1400; i++) {
+      const x = b.minX + rng() * (b.maxX - b.minX), y = b.minY + rng() * (b.maxY - b.minY);
+      const r = rng();
+      g.fillStyle = r < 0.5 ? 'rgba(160,140,220,0.18)' : 'rgba(255,255,255,0.85)';
+      g.beginPath();
+      g.ellipse(x, y, 10 + r * 12, 6 + r * 6, 0, 0, Math.PI * 2);
+      g.fill();
+    }
   } else {
     g.strokeStyle = 'rgba(56,249,215,0.22)';
     g.lineWidth = 3;
@@ -197,7 +225,8 @@ function buildTexture(track) {
   }
   // Barro (prado), arena movediza (desierto) o charco (neón)
   const mudCol = { meadow: ['#6b4a2b', '#8a6440', '#4e3520'], desert: ['#c48a3f', '#dba55a', '#9c6a2c'], neon: ['#173a73', '#2a62b8', '#38f9d7'],
-    snow: ['#9fd3f0', '#e3f6ff', '#6fb3dc'], beach: ['#2f9ed8', '#8fe0f8', '#1f7fb5'], volcano: ['#ff5a1f', '#ffc04d', '#b3260f'] }[theme.kind];
+    snow: ['#9fd3f0', '#e3f6ff', '#6fb3dc'], beach: ['#2f9ed8', '#8fe0f8', '#1f7fb5'], volcano: ['#ff5a1f', '#ffc04d', '#b3260f'],
+    jungle: ['#5a4a2a', '#7d6a3e', '#3e3018'], night: ['#1c2b52', '#3b5998', '#c5d3ff'], sky: ['#8fa6d9', '#d5e0ff', '#6f86c4'] }[theme.kind];
   for (const [f, l, kind] of track.hazardDefs) {
     if (kind !== 'mud') continue;
     onTrack(Math.floor(n * f), l * hw, () => {
@@ -231,7 +260,7 @@ const DECOR = loadSheet('./decor.webp');
 const DECOR_F = [[0, 0, 171, 200], [173, 0, 153, 200], [328, 70, 200, 130], [530, 34, 200, 166], [732, 0, 137, 200], [871, 0, 169, 200], [1042, 51, 200, 149], [1244, 41, 200, 159], [1446, 0, 79, 200], [1527, 0, 138, 200], [1667, 0, 162, 200], [1831, 59, 200, 141]];
 const ITEMS = loadSheet('./items.webp');
 const ITEM_F = { tires: [0, 0, 118, 160], barrel: [120, 0, 100, 160], cone: [222, 0, 139, 160], concrete: [363, 56, 160, 104], box: [525, 0, 142, 160], rocket: [669, 70, 160, 90], coin: [831, 3, 160, 157], oil: [993, 21, 160, 139] };
-const BLOCK_OF = { meadow: 'tires', desert: 'barrel', neon: 'concrete', snow: 'tires', beach: 'barrel', volcano: 'concrete' };
+const BLOCK_OF = { meadow: 'tires', desert: 'barrel', neon: 'concrete', snow: 'tires', beach: 'barrel', volcano: 'concrete', jungle: 'box', night: 'tires', sky: 'box' };
 /** Decorado de cada tema: fotograma, altura en el mundo y peso al sortear. */
 const DECOR_SET = {
   meadow: [[0, 120, 5], [1, 145, 4], [2, 42, 3], [3, 48, 2]],
@@ -240,6 +269,9 @@ const DECOR_SET = {
   snow: [[1, 150, 6], [3, 50, 3], [1, 110, 3]],
   beach: [[5, 150, 6], [2, 42, 2], [3, 40, 2]],
   volcano: [[3, 55, 4], [6, 70, 4], [7, 42, 3]],
+  jungle: [[5, 160, 5], [2, 50, 4], [0, 130, 3], [5, 110, 2]],
+  night: [[1, 160, 6], [1, 120, 3], [3, 50, 2], [2, 40, 2]],
+  sky: [[2, 44, 3], [5, 130, 2], [0, 110, 1]],
 };
 
 /** Dibuja el fotograma f de una hoja con la base en (x, y) y altura h (px de pantalla). */
@@ -385,7 +417,7 @@ function buildScenery(track, seed) {
   }
   // Farolas de neón a los lados, o conos en las curvas cerradas de los otros circuitos
   for (let i = 0; i < track.n; i += 14) {
-    if (track.theme.kind === 'neon') place(i, (i / 14) % 2 ? hw + 30 : -(hw + 30), { frame: 9, h: 115, size: 1, flip: (i / 14) % 2 === 0 });
+    if (track.theme.kind === 'neon' || (track.theme.kind === 'night' && (i / 14) % 2 === 0)) place(i, (i / 14) % 2 ? hw + 30 : -(hw + 30), { frame: 9, h: 115, size: 1, flip: (i / 14) % 2 === 0 });
     else if (Math.abs(track.curv[i]) > 0.004) place(i, -Math.sign(track.curv[i]) * (hw + 26), { cone: true, h: 24, size: 0.3 });
   }
   return items;
@@ -754,6 +786,44 @@ export function createRenderer(track, seed = 1) {
         lg.arc(vx + Math.sin(i * 2 + t * 0.3) * W * 0.02 + p * W * 0.06, top - p * hy * 0.3, Math.max(2, W * (0.02 + p * 0.04)), 0, Math.PI * 2);
         lg.fill();
       }
+    } else if (theme.kind === 'night') {
+      // Estrellas que titilan y luna creciente
+      for (let i = 0; i < 60; i++) {
+        const x = ((i * 89.7 - cam.angle * 160) % W + W) % W;
+        lg.fillStyle = `rgba(255,255,255,${0.45 + 0.4 * Math.sin(t * 2 + i)})`;
+        lg.fillRect(x, (i * 41) % (hy * 0.85), 1.5, 1.5);
+      }
+      const mx = ((W * 0.7 - cam.angle * 120) % (W * 2) + W * 2) % (W * 2) - W * 0.25;
+      const mr = Math.max(4, Math.min(W, H) * 0.055);
+      lg.fillStyle = '#fff6d6';
+      lg.beginPath();
+      lg.arc(mx, hy * 0.28, mr, 0, Math.PI * 2);
+      lg.fill();
+      lg.fillStyle = track.theme.sky[0];
+      lg.beginPath();
+      lg.arc(mx + mr * 0.45, hy * 0.28 - mr * 0.2, mr * 0.85, 0, Math.PI * 2);
+      lg.fill();
+    } else if (theme.kind === 'sky') {
+      // Sol de atardecer grande y nubes sueltas que pasan
+      const sx = ((W * 0.6 - cam.angle * 120) % (W * 2) + W * 2) % (W * 2) - W * 0.25;
+      lg.fillStyle = 'rgba(255,170,110,0.35)';
+      lg.beginPath();
+      lg.arc(sx, hy * 0.62, Math.max(6, Math.min(W, H) * 0.14), 0, Math.PI * 2);
+      lg.fill();
+      lg.fillStyle = '#ffe3b0';
+      lg.beginPath();
+      lg.arc(sx, hy * 0.62, Math.max(4, Math.min(W, H) * 0.08), 0, Math.PI * 2);
+      lg.fill();
+      lg.fillStyle = 'rgba(255,255,255,0.8)';
+      for (let i = 0; i < 6; i++) {
+        const cx = ((i * W * 0.37 + t * 8 - cam.angle * 140) % (W * 1.4) + W * 1.4) % (W * 1.4) - W * 0.2;
+        const cy = hy * (0.15 + (i % 3) * 0.14);
+        const cw = W * (0.05 + (i % 2) * 0.03);
+        lg.beginPath();
+        lg.ellipse(cx, cy, cw, cw * 0.3, 0, 0, Math.PI * 2);
+        lg.ellipse(cx + cw * 0.5, cy - cw * 0.15, cw * 0.55, cw * 0.3, 0, 0, Math.PI * 2);
+        lg.fill();
+      }
     } else {
       lg.fillStyle = theme.kind === 'desert' ? '#fff3c4' : theme.kind === 'snow' ? '#fffbe6' : '#ffffff';
       const sx = ((W * 0.75 - cam.angle * 120) % (W * 2) + W * 2) % (W * 2) - W * 0.25;
@@ -763,7 +833,9 @@ export function createRenderer(track, seed = 1) {
     }
     // Dos capas de colinas que se desplazan al girar
     // En la playa, la capa de delante es el mar (casi plana).
-    const layers = theme.kind === 'beach' ? [[0, 0.28, 3, 90], [1, 0.035, 9, 150]] : [[0, 0.32, 3, 90], [1, 0.2, 5, 150]];
+    // En las islas del cielo, las colinas son nubes (bultos más seguidos).
+    const layers = theme.kind === 'beach' ? [[0, 0.28, 3, 90], [1, 0.035, 9, 150]]
+      : theme.kind === 'sky' ? [[0, 0.22, 11, 90], [1, 0.12, 17, 150]] : [[0, 0.32, 3, 90], [1, 0.2, 5, 150]];
     for (const [layer, amp, freq, speed] of layers) {
       lg.fillStyle = track.theme.hills[layer];
       lg.beginPath();

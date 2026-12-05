@@ -34,7 +34,7 @@ test('buildTrack: a circle of control points gives ~2πR, evenly spaced', () => 
 });
 
 test('every circuit is a real loop whose road never overlaps itself', () => {
-  assert.equal(TRACKS.length, 6);
+  assert.equal(TRACKS.length, 9);
   for (const def of TRACKS) {
     const t = buildTrack(def);
     assert.ok(t.length > 3500 && t.length < 9000, `${def.name}: ${t.length}`);
@@ -379,15 +379,15 @@ test('bots alone finish a 3-lap race on every circuit', () => {
 });
 
 test('two cups of three different circuits cover every track', () => {
-  assert.equal(CUPS.length, 2);
+  assert.equal(CUPS.length, 3);
   const all = CUPS.flatMap((c) => c.tracks);
-  assert.equal(all.length, 6);
+  assert.equal(all.length, 9);
   assert.deepEqual([...new Set(all)].sort(), TRACKS.map((_, i) => i));
 });
 
 test('every circuit has its own name and a theme the renderer knows', () => {
   assert.equal(new Set(TRACKS.map((t) => t.name)).size, TRACKS.length);
-  for (const t of TRACKS) assert.ok(['meadow', 'desert', 'neon', 'snow', 'beach', 'volcano'].includes(t.theme.kind), t.name);
+  for (const t of TRACKS) assert.ok(['meadow', 'desert', 'neon', 'snow', 'beach', 'volcano', 'jungle', 'night', 'sky'].includes(t.theme.kind), t.name);
 });
 
 test('difficulty changes how fast the computer drivers go, and only them', () => {
