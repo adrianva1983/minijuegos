@@ -1,7 +1,7 @@
 // Reglas de «Derrape Total»: pista, física de los karts, vueltas, objetos y clasificación. Sin dibujo.
 import { TRACKS_3D } from './tracks.js';
 import { clamp, angleDiff, makeRng } from '../../core/math.js';
-import { groundAt } from './track-geo.js';
+import { groundAt, rampLift } from './track-geo.js';
 
 export const LAPS = 3;
 export const MAX_SPEED = 300; // unidades/s en asfalto
@@ -474,7 +474,8 @@ function layerPhysics(race, k, prev, dt) {
     }
     return;
   }
-  k.z = ground;
+  // En una rampa, el suelo sube hasta la punta (y desde ahí salta).
+  k.z = ground + rampLift(track, k.idx, k.lateral);
   const step = (k.idx - prev + N) % N;
   if (step === 0 || step > N / 2 || Math.abs(k.lateral) > hw || k.speed < 60) return;
   for (const j of track.jumps) {

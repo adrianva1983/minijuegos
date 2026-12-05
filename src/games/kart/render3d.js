@@ -6,7 +6,7 @@
 import * as THREE from '../../vendor/three/three.module.js';
 import { makeRng, angleDiff, clamp } from '../../core/math.js';
 import { nearest, MUD_R, KART_COLORS } from './logic.js';
-import { roadStrip, groundAt } from './track-geo.js';
+import { roadStrip, groundAt, rampLift, layeredTerrain, roadBelow, DECK, RAMP_LEN, RAMP_H } from './track-geo.js';
 import { createKartModels } from './kart-model.js';
 import { DECOR, DECOR_F, ITEMS, ITEM_F, BLOCK_OF, buildScenery, drawItemBubble, drawAura, ready } from './render.js';
 
@@ -20,7 +20,7 @@ const FOG_NEAR = 520, FOG_FAR = 2300;
 const SKY_R = 2000; // radio del cilindro de colinas lejanas
 const SKY_H = 640; // alto del cilindro (el horizonte queda en medio)
 // Altura de las colinas que se levantan lejos de la pista, por tema (negativo: el suelo cae, islas en el cielo).
-const HILLS = { meadow: 70, desert: 45, neon: 0, snow: 120, beach: 22, volcano: 110, jungle: 90, night: 60, sky: -170, canyon: 170, harbor: -20, tower: 80 };
+const HILLS = { meadow: 70, desert: 45, neon: 0, snow: 120, beach: 22, volcano: 110, jungle: 90, night: 60, sky: -170, canyon: 170, harbor: -20, tower: 45 };
 const MUD_COL = { meadow: ['#6b4a2b', '#8a6440', '#4e3520'], desert: ['#c48a3f', '#dba55a', '#9c6a2c'], neon: ['#173a73', '#2a62b8', '#38f9d7'],
   snow: ['#9fd3f0', '#e3f6ff', '#6fb3dc'], beach: ['#2f9ed8', '#8fe0f8', '#1f7fb5'], volcano: ['#ff5a1f', '#ffc04d', '#b3260f'],
   jungle: ['#5a4a2a', '#7d6a3e', '#3e3018'], night: ['#1c2b52', '#3b5998', '#c5d3ff'], sky: ['#8fa6d9', '#d5e0ff', '#6f86c4'],
@@ -220,15 +220,30 @@ export function createRenderer3d(container) {
     return base + (HILLS[theme.kind] ?? 60) * hillNoise(x, y) * smooth((d - 50) / 420);
   }
 
+  /** Altura del terreno en (x, y). En pistas a varios niveles, bajo un puente es la del tramo de abajo. */
+  function terrainAt(x, y) {
+    if (track.layers) {
+      const g = layeredTerrain(track, x, y);
+      return g.h + (HILLS[theme.kind] ?? 60) * hillNoise(x, y) * smooth((g.beyond - 50) / 420);
+    }
+    const nr = nearest(track, x, y);
+    return surface(nr.i, nr.lateral, x, y);
+  }
+
+  /** Altura a la que se dibuja un kart u objeto. Con varios niveles manda su z (si la tiene). */
   function heightOf(o) {
     let c = hcache.get(o);
-    if (c && c.x === o.x && c.y === o.y) return c.h;
-    const nr = nearest(track, o.x, o.y, c ? c.i : (o.idx ?? null));
-    const h = surface(nr.i, nr.lateral, o.x, o.y);
+    const z = track.layers && typeof o.z === 'number' ? o.z : null;
+    if (c && c.x === o.x && c.y === o.y && c.z === z) return c.h;
+    const nr = track.layers
+      ? nearest(track, o.x, o.y, c ? c.i : (o.idx ?? null), 30, z ?? cam.gz)
+      : nearest(track, o.x, o.y, c ? c.i : (o.idx ?? null));
+    const h = z ?? surface(nr.i, nr.lateral, o.x, o.y);
     if (!c) {
-      c = { x: 0, y: 0, i: 0, h: 0, lat: 0 };
+      c = { x: 0, y: 0, z: null, i: 0, h: 0, lat: 0 };
       hcache.set(o, c);
     }
+    c.z = z;
     c.x = o.x;
     c.y = o.y;
     c.i = nr.i;
@@ -330,18 +345,26 @@ export function createRenderer3d(container) {
       const y = y0 + j * CELL;
       for (let i = 0; i < nx; i++) {
         const x = x0 + i * CELL;
-        let best = 0, bd = Infinity;
-        for (let k = 0; k < n; k++) {
-          const dx = PX[k] - x, dy = PY[k] - y;
-          const d = dx * dx + dy * dy;
-          if (d < bd) { bd = d; best = k; }
+        let best = 0, lat = 0, h;
+        if (track.layers) {
+          const g = layeredTerrain(track, x, y);
+          lat = g.lateral;
+          h = g.h + (HILLS[theme.kind] ?? 60) * hillNoise(x, y) * smooth((g.beyond - 50) / 420);
+          if (g.beyond === 0) h -= 3; // bajo la carretera, un poco por debajo
+        } else {
+          let bd = Infinity;
+          for (let k = 0; k < n; k++) {
+            const dx = PX[k] - x, dy = PY[k] - y;
+            const d = dx * dx + dy * dy;
+            if (d < bd) { bd = d; best = k; }
+          }
+          const d = dirs[best];
+          lat = d.x * (y - PY[best]) - d.y * (x - PX[best]);
+          h = surface(best, lat, x, y);
+          // Bajo la carretera, el terreno queda un poco por debajo (la carretera es otra malla).
+          const out = Math.abs(lat) - edge;
+          h -= 3 * (1 - smooth(out / 30));
         }
-        const d = dirs[best];
-        const lat = d.x * (y - PY[best]) - d.y * (x - PX[best]);
-        let h = surface(best, lat, x, y);
-        // Bajo la carretera, el terreno queda un poco por debajo (la carretera es otra malla).
-        const out = Math.abs(lat) - edge;
-        h -= 3 * (1 - smooth(out / 30));
         // En el borde de la cuadrícula, el terreno llega a la altura del suelo lejano.
         const border = Math.min(i, j, nx - 1 - i, ny - 1 - j) * CELL;
         heights[j * nx + i] = h + (baseH - h) * (1 - smooth((border - CELL) / 380));
@@ -400,6 +423,132 @@ export function createRenderer3d(container) {
       idx.set([a, a + 1, c, a + 1, c + 1, c, a + 2, a + 3, c + 2, a + 3, c + 3, c + 2], i * 12);
     }
     mesh(pos, uv, idx, own(new THREE.MeshBasicMaterial({ color: new THREE.Color(theme.roadEdge).multiplyScalar(0.7), side: THREE.DoubleSide })));
+    if (track.layers) buildLayers(road);
+  }
+
+  /** Pistas a varios niveles: tablero por debajo, barandillas en los muros, pilares, rampas y torre. */
+  function buildLayers(road) {
+    const n = track.n, hw = track.halfWidth, edge = hw + KERB;
+    const dark = new THREE.Color(theme.roadEdge).multiplyScalar(0.55);
+    // Cara de abajo del tablero (se ve al pasar por debajo de un puente).
+    {
+      const pos = new Float32Array(road.positions);
+      for (let v = 1; v < pos.length; v += 3) pos[v] -= DECK;
+      const idx = new Uint32Array(road.index.length);
+      for (let t = 0; t < idx.length; t += 3) idx.set([road.index[t], road.index[t + 2], road.index[t + 1]], t);
+      mesh(pos, road.uvs, idx, own(new THREE.MeshBasicMaterial({ color: dark })));
+    }
+    // Barandillas en los tramos con muro: una tira vertical a cada lado.
+    const walled = [];
+    for (let i = 0; i < n; i++) if (track.wall[i] && track.wall[(i + 1) % n]) walled.push(i);
+    if (walled.length) {
+      const [c, g] = canvas2d(32, 32);
+      g.fillStyle = theme.kerb[0];
+      g.fillRect(0, 0, 32, 6);
+      g.fillRect(0, 16, 32, 4);
+      g.fillStyle = theme.kerb[1];
+      g.fillRect(0, 0, 5, 32);
+      const tex = own(canvasTex(c, { repeat: true, nearest: true, flipY: false }));
+      const RH = 12;
+      const pos = new Float32Array(walled.length * 2 * 4 * 3), uv = new Float32Array(walled.length * 2 * 4 * 2), idx = new Uint32Array(walled.length * 2 * 6);
+      let q = 0;
+      for (const i of walled) {
+        for (const side of [-1, 1]) {
+          const lat = side * edge;
+          [i, (i + 1) % n].forEach((j, e) => {
+            const p = track.pts[j], d = track.dirs[j], h = groundAt(track, j, lat);
+            const x = p.x - d.y * lat, y = p.y + d.x * lat;
+            pos.set([x, h, y, x, h + RH, y], (q * 4 + e * 2) * 3);
+            uv.set([e * track.spacing / 32, 1, e * track.spacing / 32, 0], (q * 4 + e * 2) * 2);
+          });
+          const o = q * 4;
+          idx.set([o, o + 1, o + 2, o + 1, o + 3, o + 2], q * 6);
+          q++;
+        }
+      }
+      mesh(pos, uv, idx, own(new THREE.MeshBasicMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide })));
+    }
+    // Pilares donde la carretera va por encima del terreno (y no hay otra carretera debajo).
+    const spots = [];
+    for (let i = 0; i < n; i += 8) {
+      const p = track.pts[i];
+      if (roadBelow(track, i)) continue;
+      for (const side of [-0.6, 0.6]) {
+        const lat = side * hw, d = track.dirs[i];
+        const x = p.x - d.y * lat, y = p.y + d.x * lat;
+        const top = groundAt(track, i, lat) - DECK, bottom = terrainAt(x, y) - 4;
+        if (top - bottom > 14) spots.push([x, y, bottom, top]);
+      }
+    }
+    if (spots.length) {
+      const geo = own(new THREE.BoxGeometry(12, 1, 12).translate(0, 0.5, 0));
+      const mat = own(new THREE.MeshLambertMaterial({ color: new THREE.Color(theme.roadEdge).lerp(new THREE.Color('#d8d0c8'), 0.45) }));
+      const inst = new THREE.InstancedMesh(geo, mat, spots.length);
+      const m = new THREE.Matrix4();
+      spots.forEach(([x, y, b, t], k) => inst.setMatrixAt(k, m.makeScale(1, t - b, 1).setPosition(x, b, y)));
+      world.add(inst);
+    }
+    // Rampas: cuña con flechas que sube hasta la punta del salto.
+    if (track.jumps.length) {
+      const [c, g] = canvas2d(64, 64);
+      g.fillStyle = '#ffcf3f';
+      g.fillRect(0, 0, 64, 64);
+      g.fillStyle = '#1b1640';
+      for (let k = 0; k < 2; k++) {
+        const y = 6 + k * 32;
+        g.beginPath();
+        g.moveTo(8, y + 20); g.lineTo(32, y); g.lineTo(56, y + 20); g.lineTo(46, y + 26); g.lineTo(32, y + 14); g.lineTo(18, y + 26);
+        g.closePath();
+        g.fill();
+      }
+      const tex = own(canvasTex(c, { repeat: true, flipY: false }));
+      const L = RAMP_LEN + 1, per = L * 4;
+      const pos = new Float32Array(track.jumps.length * per * 3), uv = new Float32Array(track.jumps.length * per * 2);
+      const index = [];
+      track.jumps.forEach((j, r) => {
+        const base = r * per;
+        for (let s = 0; s < L; s++) {
+          const i = (j - RAMP_LEN + s + n) % n;
+          for (const [e, lat] of [[0, -hw], [1, hw]]) {
+            const p = track.pts[i], d = track.dirs[i], h = groundAt(track, i, lat);
+            const x = p.x - d.y * lat, y = p.y + d.x * lat;
+            const lift = rampLift(track, i, 0) + 0.3;
+            // Arriba (2 vértices) y abajo (2 vértices) por punto.
+            pos.set([x, h + lift, y], (base + s * 4 + e) * 3);
+            pos.set([x, h, y], (base + s * 4 + 2 + e) * 3);
+            uv.set([e * 3, -s / 4], (base + s * 4 + e) * 2);
+            uv.set([e * 3, -s / 4], (base + s * 4 + 2 + e) * 2);
+          }
+          if (s < L - 1) {
+            const a = base + s * 4, b = a + 4;
+            index.push(a, a + 1, b, a + 1, b + 1, b); // cara de arriba
+            index.push(a, b, a + 2, b, b + 2, a + 2, a + 1, a + 3, b + 1, b + 1, a + 3, b + 3); // lados
+          }
+        }
+        const e = base + (L - 1) * 4;
+        index.push(e, e + 2, e + 1, e + 1, e + 2, e + 3); // frente
+      });
+      mesh(pos, uv, new Uint32Array(index), own(new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 })));
+    }
+    // Torre en el centro de la espiral.
+    const tw = theme.tower;
+    if (tw) {
+      const ground = terrainAt(tw.x, tw.y) - 10;
+      const [c, g] = canvas2d(64, 64);
+      g.fillStyle = theme.hills[1];
+      g.fillRect(0, 0, 64, 64);
+      g.fillStyle = 'rgba(255,255,255,0.08)';
+      g.fillRect(0, 0, 64, 4);
+      g.fillStyle = '#ffd36e';
+      for (let k = 0; k < 4; k++) g.fillRect(8 + (k % 2) * 32, 14 + (k >> 1) * 32, 10, 14);
+      const tex = own(canvasTex(c, { repeat: true, nearest: true }));
+      tex.repeat.set(12, Math.round((tw.h - ground) / 40));
+      const body = new THREE.Mesh(own(new THREE.CylinderGeometry(tw.r, tw.r, tw.h - ground, 28, 1, true)), own(new THREE.MeshLambertMaterial({ map: tex })));
+      body.position.set(tw.x, (tw.h + ground) / 2, tw.y);
+      const roof = new THREE.Mesh(own(new THREE.ConeGeometry(tw.r * 1.15, tw.r * 0.9, 28)), own(new THREE.MeshLambertMaterial({ color: new THREE.Color(theme.kerb[1]) })));
+      roof.position.set(tw.x, tw.h + tw.r * 0.45, tw.y);
+      world.add(body, roof);
+    }
   }
 
   /** Calcomanías planas sobre la pista (placas, barro, meta): una malla por textura. */
@@ -516,7 +665,7 @@ export function createRenderer3d(container) {
   function buildScenery3d(seed) {
     const shadows = [];
     for (const o of buildScenery(track, seed)) {
-      const h = heightOf(o);
+      const h = track.layers ? terrainAt(o.x, o.y) : heightOf(o);
       if (o.cone) {
         sprite(sheetMat(ITEMS, 'cone', ITEM_F.cone), o.x, o.y, h, o.h, o.h * spriteAspect(ITEM_F.cone));
         continue;
@@ -755,7 +904,11 @@ export function createRenderer3d(container) {
     e.outer.visible = true;
     e.outer.position.set(k.x, h, k.y);
     const onRoad = Math.abs(c.lat) <= track.halfWidth + KERB;
-    e.outer.rotation.set(onRoad ? track.bank[i] * rel : 0, -yaw, Math.atan(slope[i] * rel));
+    // Cabeceo: la cuesta, la rampa o, en el aire, hacia donde va (sube con el morro arriba y baja con él abajo).
+    let pitch = Math.atan(slope[i] * rel);
+    if (k.air) pitch = clamp((k.vz ?? 0) / Math.max(k.speed ?? 0, 60), -0.45, 0.45) * 0.7;
+    else if (track.layers && rampLift(track, i, c.lat) > 0) pitch += Math.atan(RAMP_H / (RAMP_LEN * track.spacing)) * rel;
+    e.outer.rotation.set(onRoad ? track.bank[i] * rel : 0, -yaw, pitch);
     // Giro y derrape suavizados (como en el dibujo plano)
     const want = k.driftDir ? k.driftDir : k.steer ?? 0;
     e.vs += (want - e.vs) * Math.min(1, dt * 11);
@@ -927,7 +1080,7 @@ export function createRenderer3d(container) {
     const lx = dx * -fy + dy * fx;
     if (wz === undefined) {
       if (!track) return null;
-      const nr = nearest(track, wx, wy);
+      const nr = track.layers ? nearest(track, wx, wy, null, 30, cam.gz) : nearest(track, wx, wy);
       wz = surface(nr.i, nr.lateral, wx, wy);
     }
     return { x: W / 2 + (lx * F) / z, y: hy + ((cam.z - wz) * F) / z, s: F / z, z };

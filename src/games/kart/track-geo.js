@@ -46,3 +46,49 @@ export function roadStrip(track, { kerb = 8, vScale = 1 / 40 } = {}) {
   }
   return { road, kerb: kb };
 }
+
+export const RAMP_LEN = 12; // puntos de pista que ocupa una rampa (termina en el punto del salto)
+export const RAMP_H = 8; // altura de la rampa en su punta
+
+/** Cuánto levanta la rampa el suelo en el punto i, a `lateral` del centro (0 fuera de las rampas). */
+export function rampLift(track, i, lateral) {
+  if (!track.jumps?.length || Math.abs(lateral) > track.halfWidth) return 0;
+  const n = track.n;
+  for (const j of track.jumps) {
+    const back = (((j - i) % n) + n) % n; // puntos que faltan para la punta
+    if (back < RAMP_LEN) return RAMP_H * (1 - back / RAMP_LEN);
+  }
+  return 0;
+}
+
+/**
+ * Pistas a varios niveles: altura del terreno en (x, y) sin colinas. Desde cada tramo de carretera el
+ * suelo sube como mucho `rise` por unidad de distancia, y se queda con la más baja: nunca tapa una
+ * carretera, bajo un puente sigue a la de abajo y no hay paredes (los tramos altos van sobre pilares).
+ * Devuelve { h, i, lateral, beyond }: punto de la pista más cercano, a qué distancia lateral, y cuánto
+ * queda fuera de su borde.
+ */
+export function layeredTerrain(track, x, y, rise = 0.35) {
+  const { pts, dirs, n, halfWidth } = track;
+  const edge = halfWidth + 8;
+  let h = Infinity, nd = Infinity, ni = 0, nlat = 0;
+  for (let k = 0; k < n; k++) {
+    const p = pts[k], dx = x - p.x, dy = y - p.y;
+    const d = Math.sqrt(dx * dx + dy * dy);
+    const lat = dirs[k].x * dy - dirs[k].y * dx;
+    const g = groundAt(track, k, Math.max(-edge, Math.min(edge, lat))) + rise * Math.max(0, d - edge);
+    if (g < h) h = g;
+    if (d < nd) { nd = d; ni = k; nlat = lat; }
+  }
+  return { h, i: ni, lateral: nlat, beyond: Math.max(0, nd - edge) };
+}
+
+/** ¿Pasa otro tramo de carretera por debajo del punto i? (Ahí no se pueden poner pilares.) */
+export function roadBelow(track, i, margin = 20) {
+  const { pts, n, halfWidth } = track;
+  const p = pts[i], reach = (halfWidth * 2 + margin) ** 2;
+  for (let k = 0; k < n; k++) {
+    if (pts[k].h < p.h - 30 && (pts[k].x - p.x) ** 2 + (pts[k].y - p.y) ** 2 < reach) return true;
+  }
+  return false;
+}

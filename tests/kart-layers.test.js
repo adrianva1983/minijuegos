@@ -213,3 +213,18 @@ test('without layers nothing about height changes the race', () => {
   assert.ok(!air);
   assert.ok(Math.abs(k.lateral) > race.track.halfWidth, 'walls only exist with layers');
 });
+
+test('the ramp lifts the kart before it takes off', async () => {
+  const { RAMP_H } = await import('../src/games/kart/track-geo.js');
+  const race = solo(OVAL({ jumps: [0.25] }));
+  const t = race.track, k = race.karts[0];
+  const ramp = Math.floor(t.n * 0.25);
+  placeAt(race, k, ramp - 10);
+  let top = 0;
+  for (let s = 0; s < 1 && !k.air; s += 1 / 60) {
+    stepRace(race, { 0: GAS }, 1 / 60);
+    if (!k.air) top = Math.max(top, k.z - t.pts[k.idx].h);
+  }
+  assert.ok(k.air, 'took off');
+  assert.ok(top > RAMP_H * 0.6, `rose ${top.toFixed(1)}`);
+});

@@ -75,3 +75,54 @@ test('roadStrip triangles face up (+Y)', () => {
     assert.ok(ny > 0, `triángulo ${k / 3} mira hacia abajo`);
   }
 });
+
+test('ramps rise along the road up to the jump point, and only on the road', async () => {
+  const { rampLift, RAMP_H, RAMP_LEN } = await import('../src/games/kart/track-geo.js');
+  const { TRACKS_3D } = await import('../src/games/kart/tracks.js');
+  const t = buildTrack(TRACKS_3D[10]);
+  const j = t.jumps[0];
+  assert.equal(rampLift(t, j - RAMP_LEN - 5, 0), 0);
+  assert.equal(rampLift(t, j + 3, 0), 0);
+  assert.ok(Math.abs(rampLift(t, j, 0) - RAMP_H) < 1e-9);
+  const half = rampLift(t, j - RAMP_LEN / 2, 0);
+  assert.ok(half > 0 && half < RAMP_H);
+  assert.equal(rampLift(t, j, t.halfWidth + 5), 0);
+  assert.equal(rampLift(buildTrack(TRACKS[0]), 10, 0), 0);
+});
+
+test('the ground under a bridge follows the lower road; the bridge knows a road runs below it', async () => {
+  const { layeredTerrain, roadBelow } = await import('../src/games/kart/track-geo.js');
+  const { TRACKS_3D } = await import('../src/games/kart/tracks.js');
+  const t = buildTrack(TRACKS_3D[9]);
+  // Centro del ocho: pasa la carretera de abajo (h ≈ 5) y encima el puente (h ≈ 145).
+  assert.ok(layeredTerrain(t, 1500, 1000).h < 30);
+  let hi = 0, lo = 0;
+  t.pts.forEach((p, i) => {
+    if (Math.hypot(p.x - 1500, p.y - 1000) > 40) return;
+    if (p.h > t.pts[hi].h) hi = i;
+    if (lo === 0 || p.h < t.pts[lo].h) lo = i;
+  });
+  assert.ok(roadBelow(t, hi));
+  assert.ok(!roadBelow(t, lo));
+});
+
+test('on tracks with levels the ground never covers a road and climbs gently away from it', async () => {
+  const { layeredTerrain } = await import('../src/games/kart/track-geo.js');
+  const { TRACKS_3D } = await import('../src/games/kart/tracks.js');
+  for (const def of TRACKS_3D.slice(9)) {
+    const t = buildTrack(def);
+    for (let i = 0; i < t.n; i += 7) {
+      for (const lat of [-t.halfWidth, 0, t.halfWidth]) {
+        const p = t.pts[i], d = t.dirs[i];
+        const g = layeredTerrain(t, p.x - d.y * lat, p.y + d.x * lat);
+        assert.ok(g.h <= groundAt(t, i, lat) + 0.01, `${def.name} ${i}: ground ${g.h.toFixed(1)} over road ${groundAt(t, i, lat).toFixed(1)}`);
+      }
+    }
+    // Sin paredes: entre dos puntos a 36 de distancia, el suelo cambia como mucho 36 · 0,35 (más el peralte).
+    const b = t.bounds;
+    for (let y = b.minY; y < b.maxY; y += 97) for (let x = b.minX; x < b.maxX; x += 97) {
+      const a = layeredTerrain(t, x, y).h, c = layeredTerrain(t, x + 36, y).h;
+      assert.ok(Math.abs(a - c) <= 36 * 0.35 + 12, `${def.name} at ${x},${y}: ${a.toFixed(0)} vs ${c.toFixed(0)}`);
+    }
+  }
+});

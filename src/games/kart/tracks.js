@@ -164,6 +164,8 @@ const TOWER = {
   pads: [[0.08, 0.4], [0.62, -0.4], [0.76, 0.4], [0.88, -0.4]],
   hazards: [[0.1, -0.5, 'mud'], [0.6, 0.5, 'block'], [0.68, -0.45, 'mud'], [0.72, 0.45, 'block'], [0.84, -0.5, 'block'], [0.92, 0.45, 'mud']],
   theme: {
+    // tower: torre del centro de la espiral (solo para el dibujo).
+    tower: { x: 1350, y: 1125, r: 160, h: 330 },
     kind: 'tower', sky: ['#ff7e5f', '#feb47b'], hills: ['#7b4f8f', '#5a3a70'],
     grass: ['#6b8f5a', '#62844f'], road: '#4b4660', roadEdge: '#3b3650', kerb: ['#ffcf3f', '#7e57c2'], fog: '#ffc29a',
   },
