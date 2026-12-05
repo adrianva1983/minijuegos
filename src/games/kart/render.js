@@ -255,7 +255,9 @@ function blit(g, sheet, f, x, y, h, flip = false) {
 }
 
 // Color de la burbuja según el objeto que lleva dentro.
-const BUBBLE_TINT = { turbo: '255,207,63', rocket: '255,92,122', oil: '177,140,255' };
+const BUBBLE_TINT = { turbo: '255,207,63', rocket: '255,92,122', oil: '177,140,255', shield: '92,220,255', triple: '255,159,67', magnet: '255,92,180', storm: '190,200,255' };
+// Objetos especiales: sin dibujo en la hoja de sprites, se pintan con su emoji.
+const BUBBLE_EMOJI = { shield: '🛡️', triple: '⚡', magnet: '🧲', storm: '🌩️' };
 
 /** Rayo del turbo, centrado en (0, 0) y de alto 2·r. */
 function boltPath(g, r) {
@@ -270,6 +272,36 @@ function boltPath(g, r) {
 }
 
 /** Caja de objeto: burbuja translúcida que deja ver el objeto que vas a coger. */
+/** Escudo (burbuja azul que parpadea al acabarse) e imán (anillo rosa que gira) alrededor del kart. */
+function drawAura(g, x, y, s, k, t) {
+  const r = 22 * s;
+  if (r < 2) return;
+  g.save();
+  if (k.shield > 0) {
+    const fade = k.shield < 2 ? 0.5 + 0.5 * Math.abs(Math.sin(t * 12)) : 1;
+    g.globalAlpha = 0.85 * fade;
+    const grad = g.createRadialGradient(x, y - r * 0.7, r * 0.3, x, y - r * 0.7, r * 1.1);
+    grad.addColorStop(0, 'rgba(92,220,255,0.05)');
+    grad.addColorStop(0.8, 'rgba(92,220,255,0.25)');
+    grad.addColorStop(1, 'rgba(180,240,255,0.7)');
+    g.fillStyle = grad;
+    g.beginPath();
+    g.ellipse(x, y - r * 0.7, r * 1.15, r * 0.95, 0, 0, Math.PI * 2);
+    g.fill();
+  }
+  if (k.magnet > 0) {
+    g.globalAlpha = 0.8;
+    g.strokeStyle = '#ff5cb4';
+    g.lineWidth = Math.max(1, 2.2 * s);
+    g.setLineDash([5 * s, 4 * s]);
+    g.lineDashOffset = -t * 30 * s;
+    g.beginPath();
+    g.ellipse(x, y - 1 * s, r * 1.3, r * 0.35, 0, 0, Math.PI * 2);
+    g.stroke();
+  }
+  g.restore();
+}
+
 function drawItemBubble(g, x, y, r, item, t, itemsOk) {
   const tint = BUBBLE_TINT[item] ?? '255,255,255';
   const pulse = 1 + Math.sin(t * 5) * 0.04;
@@ -287,7 +319,20 @@ function drawItemBubble(g, x, y, r, item, t, itemsOk) {
   // Objeto dentro, girando un poco
   g.save();
   g.rotate(Math.sin(t * 2) * 0.25);
-  if (item === 'turbo' || !itemsOk) {
+  if (BUBBLE_EMOJI[item]) {
+    g.font = `${Math.round(r * 1.15)}px system-ui, sans-serif`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(BUBBLE_EMOJI[item], 0, r * 0.05);
+    if (item === 'triple') {
+      g.font = `900 ${Math.round(r * 0.6)}px system-ui, sans-serif`;
+      g.lineWidth = Math.max(1, r * 0.12);
+      g.strokeStyle = '#3a2400';
+      g.strokeText('×3', r * 0.45, r * 0.5);
+      g.fillStyle = '#fff';
+      g.fillText('×3', r * 0.45, r * 0.5);
+    }
+  } else if (item === 'turbo' || !itemsOk) {
     boltPath(g, r * 0.62);
     g.fillStyle = item === 'turbo' ? '#ffe14a' : item === 'rocket' ? '#ff5c7a' : '#2a2140';
     g.fill();
@@ -811,6 +856,7 @@ export function createRenderer(track, seed = 1) {
       } else if (kind === 'kart') {
         const rel = angleDiff(o.angle + (o.spin > 0 ? o.spin * 14 : 0), cam.angle);
         drawKart(g, x, y, s, o, rel, t);
+        if (o.shield > 0 || o.magnet > 0) drawAura(g, x, y, s, o, t);
       } else if (kind === 'ghost') {
         g.save();
         g.globalAlpha = 0.42;

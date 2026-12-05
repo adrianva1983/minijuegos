@@ -16,8 +16,8 @@ import { createParticles, createShake, createToasts } from '../../core/fx.js';
 import { sfx, vibrate, createEngine } from '../../core/audio.js';
 import { clamp, angleDiff } from '../../core/math.js';
 
-const ITEM_ICON = { turbo: '⚡', oil: '🛢️', rocket: '🚀' };
-const ITEM_NAME = { turbo: 'Turbo', oil: 'Mancha de aceite', rocket: 'Cohete' };
+const ITEM_ICON = { turbo: '⚡', oil: '🛢️', rocket: '🚀', shield: '🛡️', triple: '⚡', magnet: '🧲', storm: '🌩️' };
+const ITEM_NAME = { turbo: 'Turbo', oil: 'Mancha de aceite', rocket: 'Cohete', shield: 'Escudo', triple: 'Triple turbo', magnet: 'Imán', storm: 'Tormenta' };
 const ordinal = (n) => `${n}.º`;
 const MEDAL = ['🥇', '🥈', '🥉'];
 const PLACE_COLOR = ['#ffcf3f', '#dfe6f0', '#e09a5b'];
@@ -348,7 +348,9 @@ export default {
 
     const paintItem = () => {
       const item = race?.karts[meId].item;
-      itemBtn.textContent = item ? ITEM_ICON[item] : '';
+      const k = race?.karts[meId];
+      itemBtn.textContent = item ? `${ITEM_ICON[item]}${item === 'triple' ? `×${k.charges}` : ''}` : '';
+      itemBtn.classList.toggle('triple', item === 'triple');
       itemBtn.classList.toggle('empty', !item);
       itemBtn.title = item ? `Usar: ${ITEM_NAME[item]} (espacio)` : 'Sin objeto';
     };
@@ -436,7 +438,20 @@ export default {
         }
         else if (e.type === 'item') burstAt(e.x, e.y, { count: 8, color: '#b18cff', speed: 40, life: 0.4 });
         else if (e.type === 'useItem' && e.item === 'rocket') sfx('rocket');
-        else if (e.type === 'useItem' && e.id === meId && e.item === 'turbo') sfx('miniTurbo');
+        else if (e.type === 'useItem' && e.id === meId && (e.item === 'turbo' || e.item === 'triple')) sfx('miniTurbo');
+        else if (e.type === 'useItem' && e.item === 'storm') {
+          // Tormenta: destello para todos; si la lanza otro, se dice quién.
+          sfx('crash');
+          flash = 0.3;
+          flashColor = '210,220,255';
+          shake.add(8);
+          if (e.id !== meId) toasts.show(`🌩️ ¡Tormenta de ${race.karts[e.id].name}!`, '#d6dcff', 1.8);
+        } else if (e.type === 'useItem' && e.id === meId && e.item === 'shield') toasts.show('🛡️ Escudo puesto', '#9be7ff', 1.4);
+        else if (e.type === 'useItem' && e.id === meId && e.item === 'magnet') toasts.show('🧲 ¡Imán! Monedas y rebufo', '#ff9fd2', 1.6);
+        else if (e.type === 'shield') {
+          burstAt(e.x, e.y, { count: 16, color: '#9be7ff', speed: 90, life: 0.45 });
+          if (e.id === meId) { sfx('bump'); toasts.show('🛡️ ¡Bloqueado!', '#9be7ff', 1.4); }
+        }
         else if (e.type === 'miniTurbo' && e.id === meId) { sfx('miniTurbo'); flash = 0.15; flashColor = e.big ? '255,159,67' : '92,184,255'; }
         else if (e.type === 'pad' && e.id === meId) { sfx('pad'); flash = 0.12; flashColor = '56,249,215'; }
         else if (e.type === 'crash') {
@@ -918,7 +933,7 @@ export default {
       net.closeOverlay = null;
       net.humans = new Set(Object.values(net.players).map((p) => Number(p.slot)));
       meId = net.room.slot;
-      race = createRace({ trackIndex: m.track, seed: m.seed, playerId: meId, names: raceNames(net.players), difficulty });
+      race = createRace({ trackIndex: m.track, seed: m.seed, playerId: meId, names: raceNames(net.players), difficulty, items: 'classic' });
       // Aquí solo se simulan el kart propio y, en el anfitrión, los de la máquina.
       for (const k of race.karts) if (k.id !== meId && (net.humans.has(k.id) || !net.room.isHost)) race.remote.add(k.id);
       race.countdown = clamp((m.startAt - net.room.serverNow()) / 1000, 0.5, 6);

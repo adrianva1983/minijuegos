@@ -23,6 +23,13 @@ const SPIN_TIME = 1.0;
 const ROCKET_SPEED = 520;
 export const ITEM_ROLL = 0.25; // s desde que coges un objeto hasta que se puede usar (evita gastarlo sin querer)
 export const ITEM_KINDS = ['turbo', 'rocket', 'oil'];
+// Objetos especiales: la cuarta caja de cada fila (no en online). Más copias = sale más.
+export const EXTRA_ITEMS = ['shield', 'triple', 'magnet', 'storm'];
+const EXTRA_POOL = ['shield', 'shield', 'triple', 'triple', 'magnet', 'magnet', 'storm'];
+export const SHIELD_TIME = 8; // s que dura el escudo si nada lo rompe
+export const MAGNET_TIME = 7; // s del imán
+export const MAGNET_R = 140; // alcance del imán para las monedas
+const TRIPLE_GAP = 0.5; // s entre turbo y turbo del triple
 export const PAD_BOOST = 0.9;
 export const BLOCK_R = 16; // radio de un obstáculo sólido
 export const MUD_R = 34; // radio de una zona de barro
@@ -123,9 +130,10 @@ export const pointAt = (track, i, lateral) => {
  * Con la misma semilla, todos los dispositivos de una partida online obtienen la misma pista, cajas y monedas.
  */
 /**
- * Nueva carrera. trial: contrarreloj (un solo kart, el tuyo, en la pole y sin cajas de objetos).
+ * Nueva carrera. trial: contrarreloj (un solo kart, el tuyo, sin cajas de objetos).
+ * items: 'all' (con objetos especiales) o 'classic' (solo turbo, aceite y cohete; online).
  */
-export function createRace({ trackIndex = 0, seed = 1, laps = LAPS, playerId = 0, names = KART_NAMES, difficulty = 'normal', trial = false } = {}) {
+export function createRace({ trackIndex = 0, seed = 1, laps = LAPS, playerId = 0, names = KART_NAMES, difficulty = 'normal', trial = false, items = 'all' } = {}) {
   if (trial) names = [names[playerId] ?? KART_NAMES[0]], playerId = 0;
   const level = DIFFICULTIES[difficulty] ?? DIFFICULTIES.normal;
   const track = buildTrack(TRACKS[trackIndex % TRACKS.length]);
@@ -148,13 +156,17 @@ export function createRace({ trackIndex = 0, seed = 1, laps = LAPS, playerId = 0
       idx, lateral: lat, lapsDone: -1, half: true, progress: -track.n + idx,
       finished: false, finishTime: 0, place: 0, lapTimes: [], lapStart: 0,
       offroad: false, steer: 0, item: null, itemRoll: 0, boost: 0, drift: 0, driftDir: 0, spin: 0, coins: 0, padCd: 0, crashCd: 0, inMud: false,
+      shield: 0, magnet: 0, charges: 0,
       skill: id === playerId ? 1 : skill, top: id === playerId ? 1 : level.top, lane, itemAt: null,
     };
   });
   const boxes = [];
-  // Cada caja enseña el objeto que da. En cada fila están los tres, y el cuarto al azar; así eliges carril.
+  // Cada caja enseña el objeto que da. En cada fila están los tres de siempre y una cuarta caja
+  // con un objeto especial (u otro de los tres, en online); así eliges carril.
   for (const f of [0.22, 0.55, 0.8]) {
-    const row = [...ITEM_KINDS, ITEM_KINDS[Math.floor(rng() * ITEM_KINDS.length)]];
+    const pick = rng();
+    const fourth = items === 'classic' ? ITEM_KINDS[Math.floor(pick * ITEM_KINDS.length)] : EXTRA_POOL[Math.floor(pick * EXTRA_POOL.length)];
+    const row = [...ITEM_KINDS, fourth];
     for (let i = row.length - 1; i > 0; i--) {
       const j = Math.floor(rng() * (i + 1));
       [row[i], row[j]] = [row[j], row[i]];
@@ -210,21 +222,42 @@ export const lapClock = (sec) => {
   return `${m}:${String(Math.floor(rest / 10)).padStart(2, '0')},${rest % 10}`;
 };
 
+/** Hace trompear a un kart. Si lleva escudo, se rompe el escudo y no le pasa nada (devuelve false). */
 function spinOut(race, k) {
+  if (k.shield > 0) {
+    k.shield = 0;
+    race.events.push({ type: 'shield', id: k.id, x: k.x, y: k.y });
+    return false;
+  }
   k.spin = SPIN_TIME;
   k.drift = 0;
   k.driftDir = 0;
   k.boost = 0;
   race.events.push({ type: 'spin', id: k.id, x: k.x, y: k.y });
+  return true;
 }
 
 function useItem(race, k) {
   const item = k.item;
   k.item = null;
   let obj = null; // la mancha o el cohete que aparece (online se envía a los demás)
-  if (item === 'turbo') {
+  if (item === 'turbo' || item === 'triple') {
     k.boost = Math.max(k.boost, 1.5);
     k.speed = Math.max(k.speed, MAX_SPEED * 1.1);
+    if (item === 'triple' && --k.charges > 0) {
+      k.item = 'triple'; // le quedan turbos
+      k.itemRoll = TRIPLE_GAP;
+    }
+  } else if (item === 'shield') {
+    k.shield = SHIELD_TIME;
+  } else if (item === 'magnet') {
+    k.magnet = MAGNET_TIME;
+  } else if (item === 'storm') {
+    // Rayo para todos los que van por delante (el escudo lo para).
+    const order = standings(race);
+    for (const q of order.slice(0, order.indexOf(k))) {
+      if (!q.finished && q.spin === 0 && !race.remote.has(q.id)) spinOut(race, q);
+    }
   } else if (item === 'oil') {
     obj = { x: k.x - Math.cos(k.angle) * 25, y: k.y - Math.sin(k.angle) * 25, ttl: 20, owner: k.id, grace: 1 };
     race.oils.push(obj);
@@ -240,8 +273,21 @@ function useItem(race, k) {
   race.events.push({ type: 'useItem', id: k.id, item, obj });
 }
 
+/** ¿Hay un kart justo delante, a rebufo? (para el imán) */
+function draftTarget(race, k) {
+  const c = Math.cos(k.angle), s = Math.sin(k.angle);
+  return race.karts.some((q) => {
+    if (q === k) return false;
+    const dx = q.x - k.x, dy = q.y - k.y;
+    const ahead = dx * c + dy * s;
+    return ahead > 20 && ahead < 220 && Math.abs(-dx * s + dy * c) < 40;
+  });
+}
+
 function drive(race, k, inp, dt) {
   const { track } = race;
+  k.shield = Math.max(0, k.shield - dt);
+  k.magnet = Math.max(0, k.magnet - dt);
   if (k.spin > 0) {
     k.steer = 0;
     k.spin = Math.max(0, k.spin - dt);
@@ -250,7 +296,9 @@ function drive(race, k, inp, dt) {
     const onRoad = Math.abs(k.lateral) <= track.halfWidth + 6;
     k.offroad = !onRoad;
     const max = MAX_SPEED * (k.top ?? 1);
-    let top = !onRoad ? OFFROAD_SPEED : k.inMud ? MUD_SPEED : max;
+    // Imán: te arrastra hacia el kart de delante (rebufo): algo más de punta.
+    const pull = k.magnet > 0 && onRoad && draftTarget(race, k) ? 1.1 : 1;
+    let top = !onRoad ? OFFROAD_SPEED : k.inMud ? MUD_SPEED : max * pull;
     if (k.boost > 0) {
       top = onRoad && !k.inMud ? Math.max(max, MAX_SPEED * BOOST_MUL) : top * 1.6;
       k.boost = Math.max(0, k.boost - dt);
@@ -423,6 +471,7 @@ export function stepRace(race, inputs, dt) {
       if (!k.item) {
         k.item = box.item;
         k.itemRoll = ITEM_ROLL;
+        k.charges = box.item === 'triple' ? 3 : 0;
         race.events.push({ type: 'item', id: k.id, item: k.item, x: box.x, y: box.y });
       }
     }
@@ -433,7 +482,8 @@ export function stepRace(race, inputs, dt) {
       if (c.timer <= 0) c.active = true;
       continue;
     }
-    const k = reach(c, 8);
+    // Con el imán, las monedas de alrededor también vienen a ti.
+    const k = reach(c, 8) ?? local.find((q) => q.magnet > 0 && (q.x - c.x) ** 2 + (q.y - c.y) ** 2 < MAGNET_R ** 2);
     if (k) {
       c.active = false;
       c.timer = 6;

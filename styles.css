@@ -391,6 +391,7 @@ body {
   -webkit-user-select: none;
   -webkit-touch-callout: none;
 }
+.kart-hold[hidden] { display: none; }
 .kart-hold span { font-size: 1.5rem; line-height: 1; }
 .kart-hold small { font-size: 0.62rem; font-weight: 700; opacity: 0.85; }
 .kart-hold.on { background: rgba(92, 184, 255, 0.45); border-color: #fff; transform: scale(0.94); }
