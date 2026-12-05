@@ -314,3 +314,52 @@ test('hay al menos 20 monedas por etapa y todas las etapas se crean bien', () =>
 test('las etapas van cada vez más rápido', () => {
   for (let i = 1; i < STAGES.length; i++) assert.ok(STAGES[i].speed > STAGES[i - 1].speed);
 });
+
+import { loadProgress, recordStage, isUnlocked, PROGRESS_KEY } from '../src/games/runner/progress.js';
+
+const memStore = () => {
+  const m = new Map();
+  return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), _m: m };
+};
+
+test('el progreso guarda y solo mejora', () => {
+  const st = memStore();
+  assert.deepEqual(loadProgress(st), {});
+  let r = recordStage(0, 2, 500, st);
+  assert.equal(r.newBest, true);
+  assert.deepEqual(loadProgress(st)[0], { stars: 2, best: 500 });
+  r = recordStage(0, 1, 300, st);
+  assert.equal(r.newBest, false);
+  assert.deepEqual(loadProgress(st)[0], { stars: 2, best: 500 });
+  r = recordStage(0, 3, 400, st);
+  assert.deepEqual(loadProgress(st)[0], { stars: 3, best: 500 });
+  assert.equal(PROGRESS_KEY, 'mj:runner:stages');
+});
+
+test('la etapa 2 se abre al terminar la 1', () => {
+  const st = memStore();
+  assert.equal(isUnlocked(0, loadProgress(st)), true);
+  assert.equal(isUnlocked(1, loadProgress(st)), false);
+  recordStage(0, 0, 100, st); // perder no abre la siguiente
+  assert.equal(isUnlocked(1, loadProgress(st)), false);
+  recordStage(0, 1, 100, st);
+  assert.equal(isUnlocked(1, loadProgress(st)), true);
+  assert.equal(isUnlocked(2, loadProgress(st)), false);
+});
+
+test('un almacenamiento roto o con basura no rompe nada', () => {
+  const broken = { getItem() { throw new Error('x'); }, setItem() { throw new Error('x'); } };
+  assert.deepEqual(loadProgress(broken), {});
+  assert.doesNotThrow(() => recordStage(0, 3, 100, broken));
+  assert.deepEqual(loadProgress(null), {});
+  const junk = memStore();
+  junk.setItem('mj:runner:stages', '{no es json');
+  assert.deepEqual(loadProgress(junk), {});
+});
+
+test('el progreso de etapas no toca el récord del modo infinito', () => {
+  const st = memStore();
+  recordStage(0, 3, 9999, st);
+  assert.equal(st.getItem('mj:best:runner'), null);
+  assert.deepEqual([...st._m.keys()], ['mj:runner:stages']);
+});
