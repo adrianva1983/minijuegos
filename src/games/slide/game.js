@@ -40,7 +40,8 @@ export default {
     const layout = () => {
       if (!puzzle) return;
       const r = wrap.getBoundingClientRect();
-      const side = Math.floor(Math.min(r.width, r.height, 560));
+      // Se descuentan el relleno del contenedor (2×6 px) y el marco del tablero (2×4 px).
+      const side = Math.floor(Math.min(r.width, r.height, 560)) - 20;
       cell = Math.floor(side / puzzle.size);
       board.style.width = board.style.height = `${cell * puzzle.size}px`;
       board.style.fontSize = `${Math.floor(cell * 0.42)}px`;
