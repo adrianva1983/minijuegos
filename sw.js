@@ -23,6 +23,7 @@ const ASSETS = [
   'src/core/loop.js',
   'src/core/math.js',
   'src/core/online.js',
+  'src/core/progress.js',
   'src/core/ranking-logic.js',
   'src/core/storage.js',
   'src/core/ui.js',
