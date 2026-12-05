@@ -1,7 +1,7 @@
 import { createRun, step, score, GROUND } from './logic.js';
 import { createStage, stepStage, stageStars, stagePoints, missionText, missionProgress, PLAYER_X, HEARTS } from './stage-logic.js';
 import { STAGES } from './stages.js';
-import { loadProgress, recordStage, isUnlocked } from './progress.js';
+import { loadProgress, recordStage, isUnlocked, totalStars } from './progress.js';
 import { PHASES, palette, drawScene, drawRobot, drawBlock, drawDrone, drawCoin } from './scene.js';
 import { drawStageItems, drawShieldRing, REWARD_ICON } from './stage-draw.js';
 import { createCanvas } from '../../core/canvas.js';
@@ -28,12 +28,15 @@ function showStageGrid(root, progress, { onPick, onBack }) {
   grid.className = 'runner-stages';
   const close = () => el.remove();
   STAGES.forEach((st, i) => {
-    const open = isUnlocked(i, progress);
+    const open = isUnlocked(i, progress, st.need);
     const stars = progress[i]?.stars ?? 0;
+    // Cerrada solo por falta de estrellas: se dice cuántas faltan
+    const short = !open && (progress[i - 1]?.stars ?? 0) > 0 ? st.need - totalStars(progress) : 0;
     const b = document.createElement('button');
     b.className = 'runner-stage' + (open ? '' : ' locked') + (stars === 3 ? ' perfect' : '');
     b.disabled = !open;
-    b.innerHTML = `<span class="num">${open ? '' : '🔒 '}Etapa ${i + 1}</span><span class="name"></span><span class="stars">${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</span>`;
+    const starsText = short > 0 ? `Faltan ${short} ★` : '★'.repeat(stars) + '☆'.repeat(3 - stars);
+    b.innerHTML = `<span class="num">${open ? '' : '🔒 '}Etapa ${i + 1}</span><span class="name"></span><span class="stars">${starsText}</span>`;
     b.querySelector('.name').textContent = st.name;
     b.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -174,9 +177,13 @@ export default {
       const s = srun;
       const stars = stageStars(s);
       const pts = stagePoints(s);
-      const { newBest } = won ? recordStage(stageIdx, stars, pts) : { newBest: false };
+      const { newBest, progress } = won ? recordStage(stageIdx, stars, pts) : { newBest: false, progress: loadProgress() };
       const m = missionProgress(s);
       const last = stageIdx === STAGES.length - 1;
+      const nextOpen = !last && isUnlocked(stageIdx + 1, progress, STAGES[stageIdx + 1].need);
+      const gate = won && !last && !nextOpen
+        ? `\n🔒 Para la etapa ${stageIdx + 2} necesitas ${STAGES[stageIdx + 1].need} ★ (tienes ${totalStars(progress)})`
+        : '';
       setTimeout(() => {
         sfx(won ? 'win' : 'lose');
         const st = s.stats;
@@ -185,9 +192,9 @@ export default {
         if (won) {
           closeMenu = showOverlay(root, {
             title: last ? '¡Todas las etapas superadas!' : '¡Etapa superada!',
-            text: `${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}\n${STAGES[stageIdx].name}\nPuntos: ${pts}${newBest ? ' · ¡Mejor marca!' : ''}\n${detail}\n${mission}`,
+            text: `${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}\n${STAGES[stageIdx].name}\nPuntos: ${pts}${newBest ? ' · ¡Mejor marca!' : ''}\n${detail}\n${mission}${gate}`,
             buttons: [
-              ...(last ? [] : [{ label: 'Siguiente etapa', onClick: () => startStage(stageIdx + 1) }]),
+              ...(!nextOpen ? [] : [{ label: 'Siguiente etapa', onClick: () => startStage(stageIdx + 1) }]),
               { label: 'Repetir', onClick: () => startStage(stageIdx) },
               { label: 'Etapas', onClick: openStageGrid },
             ],

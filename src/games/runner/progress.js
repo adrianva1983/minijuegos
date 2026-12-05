@@ -33,7 +33,16 @@ export function recordStage(i, stars, points, store = defaultStore()) {
   return { newBest, progress };
 }
 
-/** La primera etapa siempre está abierta; cada una se abre al terminar (≥ 1 ★) la anterior. */
-export function isUnlocked(i, progress) {
-  return i === 0 || (progress[i - 1]?.stars ?? 0) > 0;
+/** Estrellas conseguidas entre todas las etapas. */
+export function totalStars(progress) {
+  return Object.values(progress).reduce((n, r) => n + (Number(r?.stars) || 0), 0);
+}
+
+/**
+ * La primera etapa siempre está abierta. Las demás se abren al terminar (≥ 1 ★) la anterior
+ * y tener al menos need estrellas en total. Una etapa ya jugada no se vuelve a cerrar.
+ */
+export function isUnlocked(i, progress, need = 0) {
+  if (i === 0 || progress[i]) return true;
+  return (progress[i - 1]?.stars ?? 0) > 0 && totalStars(progress) >= need;
 }

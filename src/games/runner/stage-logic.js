@@ -18,7 +18,7 @@ const CRATE_POINTS = 10;
 const HEART_POINTS = 50;
 const FULL_ENERGY_BONUS = 50;
 const HIT_MARGIN = 4;
-const ROLLER_SPEED = 90;
+const ROLLER_SPEED = 125;
 const MAGNET_RANGE = 170;
 const MAGNET_SPEED = 600;
 const HEAD_BOUNCE = 120;
@@ -193,6 +193,9 @@ export function stepStage(s, dt, jumpPressed) {
     else if (e.kind === 'roller') {
       if (e.x - p.x < W) e.vx = -ROLLER_SPEED;
       e.x += e.vx * dt;
+      // Si rueda hasta un foso, se cae
+      const mid = e.x + e.w / 2;
+      if (s.pits.some((q) => mid > q.x && mid < q.x + q.w)) e.alive = false;
     }
   }
 

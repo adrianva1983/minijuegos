@@ -232,6 +232,18 @@ test('rozar de lado una caja en el aire no hace daño', () => {
   assert.equal(s.hearts, 3);
 });
 
+test('un robot rodante que llega a un foso se cae', () => {
+  const s = mk([{ t: 'pit', x: 300, w: 100 }, { t: 'roller', x: 420 }]);
+  run(s, 60);
+  assert.equal(s.enemies[0].alive, false);
+});
+
+test('un dron bajo golpea al robot aunque vaya por el suelo', () => {
+  const s = mk([{ t: 'drone', x: 140, y: GROUND - 42 }], { speed: 200 });
+  const ev = run(s, 60);
+  assert.ok(has(ev, 'hurt'));
+});
+
 import { STAGES } from '../src/games/runner/stages.js';
 import { stageStars as _stars } from '../src/games/runner/stage-logic.js';
 
@@ -250,10 +262,19 @@ test('hay 6 etapas de entre 45 y 70 s', () => {
   }
 });
 
-test('ningún foso es más ancho que un doble salto con margen', () => {
+test('ningún hueco sin apoyo es más ancho que un doble salto con margen', () => {
   for (const st of STAGES) {
+    const plats = st.items.filter((i) => i.t === 'plat' && i.y >= GROUND - 200);
     for (const it of st.items.filter((i) => i.t === 'pit')) {
-      assert.ok(it.w <= st.speed * 0.9, `${st.name}: foso de ${it.w} px a ${st.speed} px/s`);
+      // Las pasarelas sobre el foso lo parten en huecos más cortos
+      let from = it.x;
+      let widest = 0;
+      for (const q of plats.filter((q) => q.x + q.w > it.x && q.x < it.x + it.w).sort((a, b) => a.x - b.x)) {
+        widest = Math.max(widest, q.x - from);
+        from = Math.max(from, q.x + q.w);
+      }
+      widest = Math.max(widest, it.x + it.w - from);
+      assert.ok(widest <= st.speed * 0.9, `${st.name}: hueco de ${widest} px a ${st.speed} px/s en x=${it.x}`);
     }
   }
 });
@@ -284,8 +305,9 @@ test('ningún sólido se solapa con otro, ni nada del suelo con un foso', () => 
     for (const it of onGround) {
       const w = it.w ?? 32;
       for (const p of pits) {
-        // Nada en el suelo encima de un foso ni en los 80 px donde se reaparece
-        assert.ok(it.x + w <= p.x || it.x >= p.x + p.w + 80, `${st.name}: ${it.t} en x=${it.x} junto a un foso`);
+        // Nada en el suelo encima de un foso ni justo después: hace falta tiempo para reaccionar
+        const runway = Math.max(80, st.speed * 0.3);
+        assert.ok(it.x + w <= p.x || it.x >= p.x + p.w + runway, `${st.name}: ${it.t} en x=${it.x} junto a un foso`);
       }
     }
     assert.ok(st.items.every((i) => i.x < st.length - 200), `${st.name}: algo pegado a la meta`);
@@ -311,11 +333,34 @@ test('hay al menos 20 monedas por etapa y todas las etapas se crean bien', () =>
   }
 });
 
-test('las etapas van cada vez más rápido', () => {
-  for (let i = 1; i < STAGES.length; i++) assert.ok(STAGES[i].speed > STAGES[i - 1].speed);
+test('las etapas van cada vez más rápido y con menos respiro entre tramos', () => {
+  for (let i = 1; i < STAGES.length; i++) {
+    assert.ok(STAGES[i].speed > STAGES[i - 1].speed);
+    assert.ok(STAGES[i].gap < STAGES[i - 1].gap);
+    assert.ok(STAGES[i].need >= STAGES[i - 1].need);
+  }
+  // Las estrellas pedidas se pueden tener: como mucho 3 por cada etapa anterior
+  STAGES.forEach((st, i) => assert.ok(st.need <= 3 * i - 2 || st.need === 0, st.name));
 });
 
-import { loadProgress, recordStage, isUnlocked, PROGRESS_KEY } from '../src/games/runner/progress.js';
+import { expertRun, naiveRun } from './runner-bot.js';
+
+test('un jugador experto supera todas las etapas sin recibir daño', () => {
+  for (const st of STAGES) {
+    const s = expertRun(createStage(st));
+    assert.equal(s.status, 'won', st.name);
+    assert.equal(s.stats.hits, 0, st.name);
+  }
+});
+
+test('saltar una sola vez delante de cada peligro no basta para pasar ninguna etapa', () => {
+  for (const st of STAGES) {
+    const s = naiveRun(createStage(st));
+    assert.equal(s.status, 'lost', st.name);
+  }
+});
+
+import { loadProgress, recordStage, isUnlocked, totalStars, PROGRESS_KEY } from '../src/games/runner/progress.js';
 
 const memStore = () => {
   const m = new Map();
@@ -345,6 +390,20 @@ test('la etapa 2 se abre al terminar la 1', () => {
   recordStage(0, 1, 100, st);
   assert.equal(isUnlocked(1, loadProgress(st)), true);
   assert.equal(isUnlocked(2, loadProgress(st)), false);
+});
+
+test('las últimas etapas piden estrellas, y una etapa jugada no se vuelve a cerrar', () => {
+  const st = memStore();
+  recordStage(0, 1, 100, st);
+  assert.equal(totalStars(loadProgress(st)), 1);
+  assert.equal(isUnlocked(1, loadProgress(st), 0), true);
+  assert.equal(isUnlocked(1, loadProgress(st), 2), false);
+  recordStage(0, 2, 100, st);
+  assert.equal(isUnlocked(1, loadProgress(st), 2), true);
+  recordStage(1, 1, 100, st);
+  assert.equal(isUnlocked(2, loadProgress(st), 5), false); // la 2 está pasada, pero faltan estrellas
+  recordStage(2, 1, 100, st); // ya jugada (p. ej. con las reglas de antes)
+  assert.equal(isUnlocked(2, loadProgress(st), 5), true);
 });
 
 test('un almacenamiento roto o con basura no rompe nada', () => {
