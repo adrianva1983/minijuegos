@@ -2,6 +2,7 @@ import { createGame, step, W, H, BASKET_Y, BASKET_W, LIVES } from './logic.js';
 import { createLevel, stepLevel, levelStars, levelPoints, missionText, missionProgress, basketWidth, POWER_EMOJI } from './level-logic.js';
 import { WORLDS, LEVELS, BOSS_NAMES } from './levels.js';
 import { drawBoss, drawBossBar } from './boss-draw.js';
+import { drawBeach, drawNightGarden, drawPowerBubble } from './world-draw.js';
 import { createProgress } from '../../core/progress.js';
 import { createCanvas, fitWorld } from '../../core/canvas.js';
 import { createInput } from '../../core/input.js';
@@ -351,15 +352,7 @@ function drawItem(ctx, it, t, glows) {
     const sz = it.r * 3 * pulse;
     ctx.drawImage(glows.heart, -sz / 2, -sz / 2, sz, sz);
   } else if (it.kind === 'power') {
-    // Burbuja del poder (provisional hasta el diseño de Gemini)
-    const pulse = 1 + 0.08 * Math.sin(t * 6 + it.x);
-    ctx.fillStyle = 'rgba(155, 231, 255, 0.35)';
-    ctx.beginPath();
-    ctx.arc(0, 0, it.r * 1.35 * pulse, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
-    ctx.lineWidth = 2.5;
-    ctx.stroke();
+    drawPowerBubble(ctx, it.power, it.r, t + it.x * 0.01);
   } else if (it.kind === 'bomb' && glows) {
     const pulse = 0.9 + 0.15 * Math.sin(t * 10 + it.x);
     const sz = it.r * 2.8 * pulse;
@@ -726,72 +719,54 @@ export default {
       const left = -f.ox / f.scale, right = (width - f.ox) / f.scale, bottom = (height - f.oy) / f.scale;
       const px = g.basket.x - W / 2;
       const top = -f.oy / f.scale;
-      if (night) {
-        // Estrellas que titilan (provisional hasta el fondo de Gemini)
-        ctx.fillStyle = '#ffffff';
-        for (let i = 0; i < 40; i++) {
-          ctx.globalAlpha = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * 2.5 + i * 1.7));
-          ctx.fillRect(left + ((i * 97) % (right - left)), top + ((i * 53) % 260), i % 4 ? 1.5 : 2.5, i % 4 ? 1.5 : 2.5);
+      // Fondo: Playa y Jardín de noche tienen el suyo; el Huerto (y el infinito) usan el prado
+      const scene = { left, right, top, bottom, t, px, ground: BASKET_Y + 40, W, H };
+      if (world === 1) drawBeach(ctx, scene);
+      else if (world === 2) drawNightGarden(ctx, scene);
+      else {
+        // Sol con halo
+        const sunX = W - 70 - px * 0.03;
+        const sunY = 90 + k * 75;
+        ctx.drawImage(sunSprite, sunX - 90, sunY - 90);
+
+        // Nubes esponjosas con parallax suave
+        const cloudSpan = right - left + 220;
+        for (let i = 0; i < 4; i++) {
+          const cx = (((i * 175 + t * (8 + i * 3) - px * (0.04 + i * 0.01)) % cloudSpan) + cloudSpan) % cloudSpan + left - 110;
+          const cy = 58 + i * 52;
+          drawCloud(ctx, cx, cy, 0.78 + (i % 2) * 0.22, k);
         }
-        ctx.globalAlpha = 1;
-      }
 
-      // Sol con halo (de noche, una luna)
-      const sunX = W - 70 - px * 0.03;
-      const sunY = 90 + k * 75;
-      if (night) {
-        ctx.fillStyle = '#fff6c9';
-        ctx.beginPath();
-        ctx.arc(sunX, 90, 26, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#1e1b4f';
-        ctx.beginPath();
-        ctx.arc(sunX + 11, 84, 22, 0, Math.PI * 2);
-        ctx.fill();
-      } else ctx.drawImage(sunSprite, sunX - 90, sunY - 90);
+        // Colinas en capas y árboles con parallax suave
+        ctx.drawImage(landscape.far, -landscape.originX - px * 0.07, BASKET_Y - 154);
+        if (k > 0.05) {
+          ctx.fillStyle = `rgba(255, 175, 130, ${k * 0.2})`;
+          ctx.fillRect(left, BASKET_Y - 70, right - left, 115);
+        }
+        ctx.drawImage(landscape.mid, -landscape.originX - px * 0.14, BASKET_Y - 172);
 
-      // Nubes esponjosas con parallax suave
-      const cloudSpan = right - left + 220;
-      for (let i = 0; i < 4; i++) {
-        const cx = (((i * 175 + t * (8 + i * 3) - px * (0.04 + i * 0.01)) % cloudSpan) + cloudSpan) % cloudSpan + left - 110;
-        const cy = 58 + i * 52;
-        if (!night) drawCloud(ctx, cx, cy, 0.78 + (i % 2) * 0.22, k);
-      }
-
-      // Colinas en capas y árboles con parallax suave
-      ctx.drawImage(landscape.far, -landscape.originX - px * 0.07, BASKET_Y - 154);
-      if (k > 0.05) {
-        ctx.fillStyle = `rgba(255, 175, 130, ${k * 0.2})`;
-        ctx.fillRect(left, BASKET_Y - 70, right - left, 115);
-      }
-      ctx.drawImage(landscape.mid, -landscape.originX - px * 0.14, BASKET_Y - 172);
-
-      // Prado en primer plano
-      ctx.fillStyle = '#4aad50';
-      ctx.fillRect(left, BASKET_Y + 40, right - left, bottom - BASKET_Y);
-      ctx.fillStyle = '#5ec260';
-      ctx.fillRect(left, BASKET_Y + 38, right - left, 8);
-      const grassOffset = -px * 0.22;
-      const gxStart = Math.floor((left - grassOffset) / 36) * 36;
-      for (let gx = gxStart; gx < right - grassOffset; gx += 36) {
-        const x = gx + grassOffset;
-        const row = Math.abs(Math.round(gx / 36)) % 2;
-        const gy = BASKET_Y + 50 + row * 8;
-        ctx.fillStyle = '#3d9643';
-        ctx.beginPath();
-        ctx.roundRect(x, gy, 12, 4, 2);
-        ctx.fill();
-        if (Math.abs(Math.round(gx / 36)) % 4 === 0) {
-          ctx.fillStyle = '#fff59d';
+        // Prado en primer plano
+        ctx.fillStyle = '#4aad50';
+        ctx.fillRect(left, BASKET_Y + 40, right - left, bottom - BASKET_Y);
+        ctx.fillStyle = '#5ec260';
+        ctx.fillRect(left, BASKET_Y + 38, right - left, 8);
+        const grassOffset = -px * 0.22;
+        const gxStart = Math.floor((left - grassOffset) / 36) * 36;
+        for (let gx = gxStart; gx < right - grassOffset; gx += 36) {
+          const x = gx + grassOffset;
+          const row = Math.abs(Math.round(gx / 36)) % 2;
+          const gy = BASKET_Y + 50 + row * 8;
+          ctx.fillStyle = '#3d9643';
           ctx.beginPath();
-          ctx.arc(x + 20, gy + 5, 2.3, 0, Math.PI * 2);
+          ctx.roundRect(x, gy, 12, 4, 2);
           ctx.fill();
+          if (Math.abs(Math.round(gx / 36)) % 4 === 0) {
+            ctx.fillStyle = '#fff59d';
+            ctx.beginPath();
+            ctx.arc(x + 20, gy + 5, 2.3, 0, Math.PI * 2);
+            ctx.fill();
+          }
         }
-      }
-
-      if (night) {
-        ctx.fillStyle = 'rgba(14, 12, 48, 0.55)'; // el paisaje, a oscuras
-        ctx.fillRect(left, BASKET_Y - 180, right - left, bottom - BASKET_Y + 180);
       }
 
       if (mode === 'level' && lvl.boss) drawBoss(ctx, lvl.boss, t);
