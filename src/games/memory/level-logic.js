@@ -63,6 +63,7 @@ const hidden = (g) => g.cards.reduce((a, c, i) => (!c.special && !c.matched && !
 /** Se ha visto una carta: cuenta para los despistes y para la memoria del rival. */
 function observe(g, i) {
   g.cards[i].seen = true;
+  if (g.rival && rand(g) < g.def.rival.p) g.rival.memory.set(i, g.cards[i].symbol);
 }
 
 /** Intercambia n parejas de cartas boca abajo (visible en la interfaz con el evento swap). */
@@ -72,6 +73,14 @@ function swapHidden(g, n) {
   for (let k = 0; k + 1 < pool.length && pairs.length < n; k += 2) {
     const [x, y] = [pool[k], pool[k + 1]];
     [g.cards[x], g.cards[y]] = [g.cards[y], g.cards[x]];
+    if (g.rival) {
+      // El rival ve el intercambio: lo que recordaba se mueve con la carta
+      const m = g.rival.memory, mx = m.get(x), my = m.get(y);
+      m.delete(x);
+      m.delete(y);
+      if (my !== undefined) m.set(x, my);
+      if (mx !== undefined) m.set(y, mx);
+    }
     pairs.push([x, y]);
   }
   if (pairs.length) g.events.push({ type: 'swap', pairs });
@@ -101,6 +110,7 @@ function resolve(g, symbol, who) {
       c.matched = c.faceUp = true;
       c.owner = who;
       idx.push(i);
+      g.rival?.memory.delete(i);
     }
   });
   g.open = [];
@@ -126,6 +136,7 @@ export function flip(g, i, who = 'you') {
   if (card.special === 'lupa' || card.special === 'bomb') {
     observe(g, i);
     card.matched = true; // se gasta y desaparece
+    g.rival?.memory.delete(i);
     g.moves++;
     if (card.special === 'lupa') {
       const idx = hidden(g).filter((k) => !g.open.includes(k));
@@ -141,6 +152,7 @@ export function flip(g, i, who = 'you') {
   }
 
   if (card.special === 'joker') {
+    observe(g, i);
     if (!first) {
       g.open.push(i);
       return 'open';
@@ -185,10 +197,58 @@ export function settle(g) {
   if (g.pending === 'miss' && g.def.swapOnMiss && g.status === 'run') swapHidden(g, 1);
   if (isDuel(g) && g.status === 'run') {
     g.turn = g.turn === 'you' ? 'rival' : 'you';
+    if (g.turn === 'rival') forget(g);
     g.events.push({ type: 'turn', who: g.turn });
   }
   g.busy = false;
   g.pending = null;
+}
+
+/** Al empezar su turno, el rival olvida cada carta recordada con probabilidad f. */
+function forget(g) {
+  for (const i of [...g.rival.memory.keys()]) if (rand(g) < g.def.rival.f) g.rival.memory.delete(i);
+}
+
+/**
+ * Siguiente carta que levanta el rival (también la usan los bots con su propia memoria):
+ * un grupo completo que recuerde; si hay carta abierta, su compañera recordada o el comodín;
+ * si no, una desconocida al azar. Evita la lupa y la bomba que recuerde.
+ */
+export function rivalPick(g, memory = g.rival.memory) {
+  const known = (i) => memory.has(i);
+  const avoid = (i) => { const s = memory.get(i); return s === SPECIAL_EMOJI.lupa || s === SPECIAL_EMOJI.bomb; };
+  const avail = [];
+  g.cards.forEach((c, i) => { if (!c.faceUp && !c.matched) avail.push(i); });
+  const choose = (list) => list[Math.floor(rand(g) * list.length)];
+  const unknown = avail.filter((i) => !known(i));
+  const fallback = () => {
+    if (unknown.length) return choose(unknown);
+    const safe = avail.filter((i) => !avoid(i));
+    return choose(safe.length ? safe : avail);
+  };
+  const jokerIdx = avail.find((i) => memory.get(i) === SPECIAL_EMOJI.joker);
+
+  if (!g.open.length) {
+    const bySym = new Map();
+    for (const i of avail) {
+      const s = memory.get(i);
+      if (s === undefined || g.cards[i].special) continue;
+      bySym.set(s, [...(bySym.get(s) ?? []), i]);
+    }
+    for (const idx of bySym.values()) if (idx.length >= g.def.group) return idx[0];
+    // Con el comodín conocido y una pareja a medias, empieza por la carta conocida
+    if (jokerIdx !== undefined && bySym.size) return [...bySym.values()][0][0];
+    return fallback();
+  }
+  const first = g.cards[g.open[0]];
+  if (first.special === 'joker') {
+    const normalKnown = avail.find((i) => known(i) && !g.cards[i].special);
+    return normalKnown ?? fallback();
+  }
+  const partner = avail.find((i) => memory.get(i) === first.symbol);
+  if (partner !== undefined) return partner;
+  if (jokerIdx !== undefined) return jokerIdx;
+  return fallback();
 }
 
 /** Avanza el reloj. En los niveles de tiempo, se pierde al llegar a 0. Se para con busy. */

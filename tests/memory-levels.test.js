@@ -239,3 +239,99 @@ test('misiones: textos y progreso', () => {
   solveAll(f);
   assert.ok(missionProgress(f).done);
 });
+
+// ---------- Duelos y memoria del rival ----------
+import { rivalPick } from '../src/games/memory/level-logic.js';
+
+const duel = (over = {}, rival = {}) => lvl({
+  pairs: 9, limit: {}, mission: { type: 'combo', n: 2 },
+  rival: { id: 'raton', name: 'Ratón Despistado', p: 1, f: 0, margin: 3, ...rival }, ...over,
+});
+/** Juega un turno completo de quien tenga el turno, con la estrategia del rival. */
+const playTurn = (g) => {
+  const who = g.turn;
+  while (g.status === 'run' && g.turn === who && !g.busy) flip(g, rivalPick(g), who);
+  if (g.busy) settle(g);
+};
+
+test('duelo: acertar repite turno y fallar lo pasa al rival en settle', () => {
+  const g = createLevel(duel(), 21);
+  const [a, b] = groups(g)[0];
+  flip(g, a);
+  flip(g, b);
+  assert.equal(g.turn, 'you');
+  assert.equal(g.score.you, 1);
+  const [c, d] = missPair(g);
+  flip(g, c);
+  flip(g, d);
+  assert.equal(g.turn, 'you');
+  settle(g);
+  assert.equal(g.turn, 'rival');
+  assert.equal(flip(g, groups(g)[0][0], 'you'), 'ignored');
+});
+
+test('rival con buena memoria va a por una pareja que recuerda', () => {
+  const g = createLevel(duel(), 22);
+  const [c, d] = missPair(g);
+  flip(g, c);
+  flip(g, d);
+  settle(g); // turno del rival
+  const [a, b] = groups(g)[2];
+  g.rival.memory.set(a, g.cards[a].symbol);
+  g.rival.memory.set(b, g.cards[b].symbol);
+  const first = rivalPick(g);
+  assert.ok(first === a || first === b);
+  flip(g, first, 'rival');
+  assert.equal(rivalPick(g), first === a ? b : a);
+});
+
+test('rival sin memoria (p = 0) no recuerda nada de lo que ve', () => {
+  const g = createLevel(duel({}, { p: 0 }), 23);
+  const [c, d] = missPair(g);
+  flip(g, c);
+  flip(g, d);
+  settle(g);
+  assert.equal(g.rival.memory.size, 0);
+  const i = rivalPick(g);
+  assert.ok(!g.cards[i].faceUp && !g.cards[i].matched);
+});
+
+test('la memoria del rival sigue a las cartas que se intercambian y olvida con f', () => {
+  const g = createLevel(duel({ specials: { bomb: 1 } }), 24);
+  const gs = groups(g);
+  flip(g, gs[0][0]);
+  flip(g, gs[1][0]);
+  settle(g); // el rival ha visto esas dos (p = 1)
+  playTurn(g); // el rival juega: ve más cartas
+  while (g.turn !== 'you') playTurn(g);
+  for (const [i, sym] of g.rival.memory) assert.equal(g.cards[i].symbol, sym);
+  flip(g, specialAt(g, 'bomb'));
+  assert.ok(g.events.some((e) => e.type === 'swap'));
+  for (const [i, sym] of g.rival.memory) assert.equal(g.cards[i].symbol, sym);
+
+  const h = createLevel(duel({}, { f: 1 }), 25);
+  const [x, y] = missPair(h);
+  flip(h, x);
+  flip(h, y);
+  settle(h); // empieza el turno del rival: lo olvida todo
+  assert.equal(h.rival.memory.size, 0);
+});
+
+test('un duelo completo reparte todas las parejas y nunca empata', () => {
+  for (let seed = 30; seed < 50; seed++) {
+    const g = createLevel(duel({}, { p: 0.6, f: 0.1 }), seed);
+    let guard = 0;
+    while (g.status === 'run' && guard++ < 500) playTurn(g);
+    assert.notEqual(g.status, 'run');
+    assert.equal(g.score.you + g.score.rival, 9);
+    assert.notEqual(g.score.you, g.score.rival);
+    assert.equal(g.status, g.score.you > g.score.rival ? 'won' : 'lost');
+  }
+});
+
+test('estrellas del duelo: ganar, misión y ventaja', () => {
+  const g = createLevel(duel(), 26);
+  solveAll(g); // 9-0 sin fallar
+  assert.equal(g.status, 'won');
+  assert.equal(levelStars(g), 3);
+});
