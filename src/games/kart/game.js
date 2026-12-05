@@ -1546,6 +1546,9 @@ function startKart(root, { exit }) {
     document.removeEventListener('visibilitychange', onHidden);
     r3d?.dispose();
     view.destroy();
-    if (debug) delete window.__kartRace;
+    if (debug) {
+      delete window.__kartRace;
+      delete window.__kart3d;
+    }
   };
 }
