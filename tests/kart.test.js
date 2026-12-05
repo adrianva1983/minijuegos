@@ -321,6 +321,24 @@ test('holding a turn at speed charges a drift; releasing gives a mini-turbo', ()
   assert.ok(race.events.some((e) => e.type === 'miniTurbo'));
 });
 
+test('the drift button lets a gentle turn charge a drift', () => {
+  const charge = (drift) => {
+    const race = createRace({ trackIndex: 0, seed: 1 });
+    race.phase = 'race';
+    race.karts.length = 1;
+    const k = race.karts[0];
+    placeAt(race, k, 10);
+    k.speed = MAX_SPEED;
+    for (let s = 0; s < 0.5; s += 1 / 60) {
+      placeAt(race, k, nearest(race.track, k.x, k.y, k.idx).i);
+      stepRace(race, { 0: { steer: 0.4, throttle: 1, drift } }, 1 / 60);
+    }
+    return k.drift;
+  };
+  assert.equal(charge(false), 0);
+  assert.ok(charge(true) > 0.4);
+});
+
 test('each kart remembers how much it is steering (for the drawing)', () => {
   const race = createRace({ trackIndex: 0, seed: 1 });
   race.phase = 'race';

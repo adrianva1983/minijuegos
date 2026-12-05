@@ -266,7 +266,9 @@ function drive(race, k, inp, dt) {
     const steer = clamp(inp.steer ?? 0, -1, 1);
     k.steer = steer; // para el dibujo: postura del kart y cabeza del piloto
     const dir = Math.sign(steer);
-    if (Math.abs(steer) > 0.7 && k.speed > MAX_SPEED * 0.6 && (k.driftDir === 0 || dir === k.driftDir)) {
+    // Con el botón de derrape (inp.drift) basta un giro suave; sin él hay que girar a tope.
+    const wantDrift = Math.abs(steer) > (inp.drift ? 0.2 : 0.7);
+    if (wantDrift && k.speed > MAX_SPEED * 0.6 && (k.driftDir === 0 || dir === k.driftDir)) {
       k.driftDir = dir;
       k.drift += dt;
     } else if (k.driftDir !== 0) {

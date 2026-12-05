@@ -260,6 +260,34 @@ export default {
     itemBtn.setAttribute('aria-label', 'Usar objeto');
     root.appendChild(itemBtn);
 
+    // Móvil: botones para frenar y derrapar (se mantienen pulsados), junto al del objeto.
+    const touch = !!globalThis.matchMedia?.('(pointer: coarse)').matches;
+    const holdButton = (cls, label, icon) => {
+      const b = document.createElement('button');
+      b.className = `kart-hold ${cls}`;
+      b.setAttribute('aria-label', label);
+      b.innerHTML = `<span>${icon}</span><small>${label}</small>`;
+      b.tabIndex = -1;
+      b.hidden = true;
+      b.held = false;
+      const up = (e) => { e.stopPropagation(); b.held = false; b.classList.remove('on'); };
+      b.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        try { b.setPointerCapture(e.pointerId); } catch { /* sin captura */ }
+        b.held = true;
+        b.classList.add('on');
+      });
+      b.addEventListener('pointerup', up);
+      b.addEventListener('pointercancel', up);
+      b.addEventListener('lostpointercapture', up);
+      b.addEventListener('contextmenu', (e) => e.preventDefault());
+      root.appendChild(b);
+      return b;
+    };
+    const driftBtn = holdButton('kart-drift', 'Derrape', '↯');
+    const brakeBtn = holdButton('kart-brake', 'Freno', '🛑');
+
     // Pausa: botón junto al del sonido, y Esc o P.
     const pauseBtn = document.createElement('button');
     pauseBtn.className = 'pill-btn sound-btn';
@@ -360,10 +388,11 @@ export default {
         // Táctil o ratón: la distancia al centro de la pantalla es el giro.
         steer = clamp((input.pointer.x - view.width / 2) / (view.width * 0.28), -1, 1);
       }
-      const brake = input.isKey('ArrowDown') || input.isKey('KeyS');
+      const brake = input.isKey('ArrowDown') || input.isKey('KeyS') || brakeBtn.held;
+      const drift = input.isKey('ShiftLeft') || input.isKey('ShiftRight') || driftBtn.held;
       const useItem = useQueued;
       useQueued = false;
-      return { steer, throttle: brake ? -1 : 1, useItem };
+      return { steer, throttle: brake ? -1 : 1, useItem, drift };
     }
 
     const burstAt = (x, y, opts) => {
@@ -457,7 +486,8 @@ export default {
       if (!canPause()) return;
       paused = true;
       engine.set(0);
-      pauseBtn.hidden = true;
+      pauseBtn.hidden = driftBtn.hidden = brakeBtn.hidden = true;
+      driftBtn.held = brakeBtn.held = false;
       const me = race.karts[meId];
       const where = race.phase === 'countdown' ? 'En la salida' : `Vuelta ${clamp(me.lapsDone + 1, 1, race.laps)}/${race.laps} · ${lapClock(race.time)}`;
       closePause = showOverlay(root, {
@@ -557,6 +587,8 @@ export default {
       goTimer = Math.max(0, goTimer - dt);
       const noPause = !canPause();
       if (pauseBtn.hidden !== noPause) pauseBtn.hidden = noPause;
+      const noHold = !touch || noPause;
+      if (driftBtn.hidden !== noHold) driftBtn.hidden = brakeBtn.hidden = noHold;
       if (state !== 'racing') return;
       const me = race.karts[meId];
       const inputs = {};
@@ -696,8 +728,8 @@ export default {
         ctx.font = `600 ${Math.round(clamp(w / 28, 13, 18))}px system-ui, sans-serif`;
         ctx.lineWidth = 4;
         const hint = input.pointer.type === 'touch'
-          ? ['Toca a la izquierda o derecha para girar', 'Mantén el giro para derrapar y coger turbo']
-          : ['← → para girar · ↓ frenar · Espacio: objeto', 'Mantén el giro para derrapar y coger turbo'];
+          ? ['Toca a la izquierda o derecha para girar', 'Mantén ↯ (o el giro a tope) para derrapar y coger turbo']
+          : ['← → para girar · ↓ frenar · Espacio: objeto', 'Mantén Mayús (o el giro a tope) para derrapar y coger turbo'];
         hint.forEach((line, i) => {
           ctx.strokeText(line, w / 2, h * 0.48 + i * 26);
           ctx.fillStyle = '#f4f1ff';
@@ -948,6 +980,8 @@ export default {
       hud.destroy();
       itemBtn.remove();
       pauseBtn.remove();
+      driftBtn.remove();
+      brakeBtn.remove();
       window.removeEventListener('keydown', onPauseKey);
       document.removeEventListener('visibilitychange', onHidden);
       view.destroy();

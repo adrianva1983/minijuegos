@@ -39,7 +39,8 @@ export function createInput(target) {
     emitPress({ type: 'pointer', x: pointer.x, y: pointer.y, button: e.button });
   };
   const onMove = (e) => {
-    if (active.size === 0 && e.pointerType !== 'mouse') return;
+    // Un dedo que empezó en un botón (no está en active) no mueve el puntero.
+    if (!active.has(e.pointerId) && (active.size > 0 || e.pointerType !== 'mouse')) return;
     // With several fingers, the first one steers.
     if (active.size > 1 && e.pointerId !== active.keys().next().value) return;
     pos(e);
