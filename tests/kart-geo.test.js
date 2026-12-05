@@ -63,3 +63,15 @@ test('every circuit has gentle hills: height 0..120 and slope under 12 %', () =>
 test('the 3D camera constants leave room under a deck', () => {
   assert.ok(CAM_H > 0 && CAM_BACK > 0 && DECK > 0);
 });
+
+test('roadStrip triangles face up (+Y)', () => {
+  const t = buildTrack(TRACKS[2]);
+  const { road } = roadStrip(t);
+  const P = road.positions;
+  for (let k = 0; k < road.index.length; k += 3 * 41) {
+    const [a, b, c] = [road.index[k], road.index[k + 1], road.index[k + 2]].map((v) => [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]]);
+    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    const ny = u[2] * v[0] - u[0] * v[2];
+    assert.ok(ny > 0, `triángulo ${k / 3} mira hacia abajo`);
+  }
+});

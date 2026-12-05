@@ -136,3 +136,20 @@ Tres circuitos con nombres y temas originales:
 - Los colores y materiales concretos, y cuánto decorado se pone por circuito.
 - La forma exacta de los karts, siempre que sean originales.
 - Cómo se ve la copa nueva en el menú.
+
+## Cambio del usuario: juego nuevo (5-12-2026)
+
+El usuario pidió **mantener Derrape Total como está y crear un juego nuevo con el 3D**. Esto prevalece sobre lo anterior.
+
+- **Juego nuevo «Derrape Total 3D»:**
+  - id `kart3d`, en el menú junto a Derrape Total;
+  - dibujo en 3D, los 9 circuitos con cuestas y peraltes, y la Copa Cometa (solo en este juego);
+  - su propio ranking (`kart3d`) y sus propios datos en el dispositivo (prefijo `mj:kart3d-`): récords de vuelta, fantasmas, monedas y preferencias;
+  - salas online separadas de las de Derrape Total.
+- **Derrape Total no cambia:** se juega y se ve igual. Su física la protege el test de oro.
+- **Código compartido:**
+  - `kart/game.js` pasa a ser una fábrica `createKartGame(opciones)`, usada por los dos juegos: claves de guardado, id, título, circuitos y copas, y tipo de dibujo;
+  - `kart/tracks.js` mantiene `TRACKS` y `CUPS` (los 9 y las 3 copas) y añade `TRACKS_3D` y `CUPS_3D` con la Copa Cometa al final; los índices de los 9 no cambian;
+  - la lógica busca los circuitos en `TRACKS_3D`.
+- **Ranking:** añadir `kart3d` a `GAME_IDS` y a `firestore.rules` (publicar las reglas con la CLI de Firebase).
+- **Sin WebGL:** el juego 3D usa el dibujo plano y oculta la Copa Cometa.

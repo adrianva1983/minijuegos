@@ -38,11 +38,11 @@ export function roadStrip(track, { kerb = 8, vScale = 1 / 40 } = {}) {
     vertex(kb.positions, i * 12 + 9, i, hw + kerb, 0.3);
     kb.uvs.set([0, v, 1, v, 0, v, 1, v], i * 8);
     const j = (i + 1) % n;
-    // Triángulos con la cara hacia arriba (sentido antihorario visto desde +Y).
+    // Triángulos con la cara hacia arriba: (derecha − izquierda) × (delante − izquierda) apunta a +Y.
     const a = i * 2, b = i * 2 + 1, c = j * 2, d = j * 2 + 1;
-    road.index.set([a, c, b, b, c, d], i * 6);
+    road.index.set([a, b, c, b, d, c], i * 6);
     const A = i * 4, C = j * 4;
-    kb.index.set([A, C, A + 1, A + 1, C, C + 1, A + 2, C + 2, A + 3, A + 3, C + 2, C + 3], i * 12);
+    kb.index.set([A, A + 1, C, A + 1, C + 1, C, A + 2, A + 3, C + 2, A + 3, C + 3, C + 2], i * 12);
   }
   return { road, kerb: kb };
 }
