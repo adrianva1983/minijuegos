@@ -12,7 +12,7 @@ service cloud.firestore {
     }
 
     function maxScore(gameId) {
-      return {'snake': 100000, 'bricks': 1000000, 'runner': 1000000, 'memory': 1000000, 'kart': 100000}.get(gameId, 0);
+      return {'snake': 100000, 'bricks': 1000000, 'runner': 1000000, 'memory': 1000000, 'kart': 100000, 'catch': 1000000}.get(gameId, 0);
     }
 
     function isOwner(uid) {
@@ -31,7 +31,7 @@ service cloud.firestore {
       function validEntry() {
         let d = request.resource.data;
         return isOwner(uid)
-          && gameId in ['snake', 'bricks', 'runner', 'memory', 'kart']
+          && gameId in ['snake', 'bricks', 'runner', 'memory', 'kart', 'catch']
           && d.keys().hasOnly(['name', 'score', 'updatedAt'])
           && d.keys().hasAll(['name', 'score', 'updatedAt'])
           && validName(d.name)

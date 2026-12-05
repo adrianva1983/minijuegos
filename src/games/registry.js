@@ -3,5 +3,6 @@ import bricks from './bricks/game.js';
 import runner from './runner/game.js';
 import memory from './memory/game.js';
 import kart from './kart/game.js';
+import catchGame from './catch/game.js';
 
-export const games = [snake, bricks, runner, memory, kart];
+export const games = [snake, bricks, runner, memory, kart, catchGame];
