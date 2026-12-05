@@ -1,0 +1,65 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { TRACKS } from '../src/games/kart/tracks.js';
+import { buildTrack } from '../src/games/kart/logic.js';
+import { groundAt, roadStrip, CAM_H, CAM_BACK, DECK } from '../src/games/kart/track-geo.js';
+
+const circle = (R, h, n = 12) =>
+  Array.from({ length: n }, (_, k) => [1000 + R * Math.cos((k / n) * Math.PI * 2), 1000 + R * Math.sin((k / n) * Math.PI * 2), h]);
+
+test('buildTrack keeps the height of the control points', () => {
+  const t = buildTrack({ name: 'c', points: circle(800, 50), halfWidth: 70 });
+  for (const p of t.pts) assert.ok(Math.abs(p.h - 50) < 1e-9);
+  assert.ok(Math.abs(groundAt(t, 10, 0) - 50) < 1e-9);
+});
+
+test('points without height lie at 0', () => {
+  const t = buildTrack({ name: 'c', points: circle(800, undefined).map(([x, y]) => [x, y]), halfWidth: 70 });
+  for (const p of t.pts) assert.equal(p.h, 0);
+});
+
+test('bank is 0 on a straight, grows with curvature up to a cap, and lowers the inside of the bend', () => {
+  const straightish = buildTrack({ name: 'r', points: [[0, 0], [3000, 0], [3000, 3000], [0, 3000]], halfWidth: 70 });
+  // A mitad de una recta larga no hay peralte.
+  const mid = Math.round(straightish.n / 8);
+  assert.ok(Math.abs(straightish.bank[mid]) < 0.01, `recta: ${straightish.bank[mid]}`);
+  const wide = buildTrack({ name: 'w', points: circle(1600, 0), halfWidth: 70 });
+  const tight = buildTrack({ name: 't', points: circle(300, 0), halfWidth: 70 });
+  assert.ok(Math.abs(tight.bank[5]) > Math.abs(wide.bank[5]));
+  for (const t of [wide, tight, straightish]) for (const b of t.bank) assert.ok(Math.abs(b) <= 0.18 + 1e-9);
+  // El círculo gira a la derecha (ángulo creciente): el interior (lateral > 0) queda más bajo.
+  assert.ok(groundAt(tight, 5, 40) < groundAt(tight, 5, -40));
+});
+
+test('roadStrip: two vertices per point, 2·halfWidth apart, valid indices', () => {
+  const t = buildTrack(TRACKS[0]);
+  const { road, kerb } = roadStrip(t);
+  assert.equal(road.positions.length, t.n * 2 * 3);
+  assert.equal(road.uvs.length, t.n * 2 * 2);
+  for (const v of road.index) assert.ok(v < t.n * 2);
+  for (const v of kerb.index) assert.ok(v < kerb.positions.length / 3);
+  for (let i = 0; i < t.n; i += 37) {
+    const a = i * 6, b = a + 3;
+    const d = Math.hypot(road.positions[a] - road.positions[b], road.positions[a + 2] - road.positions[b + 2]);
+    assert.ok(Math.abs(d - 2 * t.halfWidth) < 0.5, `ancho ${d}`);
+  }
+});
+
+test('every circuit has gentle hills: height 0..120 and slope under 12 %', () => {
+  for (const def of TRACKS) {
+    const t = buildTrack(def);
+    let maxSlope = 0;
+    for (let i = 0; i < t.n; i++) {
+      const p = t.pts[i], q = t.pts[(i + 1) % t.n];
+      assert.ok(p.h >= 0 && p.h <= 120, `${def.name}: h ${p.h}`);
+      maxSlope = Math.max(maxSlope, Math.abs(q.h - p.h) / t.spacing);
+    }
+    assert.ok(maxSlope < 0.12, `${def.name}: pendiente ${maxSlope.toFixed(3)}`);
+    const hs = t.pts.map((p) => p.h);
+    assert.ok(Math.max(...hs) - Math.min(...hs) >= 25, `${def.name}: sin cuestas`);
+  }
+});
+
+test('the 3D camera constants leave room under a deck', () => {
+  assert.ok(CAM_H > 0 && CAM_BACK > 0 && DECK > 0);
+});

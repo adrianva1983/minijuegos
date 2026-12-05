@@ -19,6 +19,8 @@ const DRIFT_TURN = 1.2;
 const DRIFT_MIN = 0.7; // s de derrape para un miniturbo
 const DRIFT_BIG = 1.4; // s para el turbo largo
 const SPACING = 10; // separación de la línea central muestreada
+const BANK_K = 25; // peralte por unidad de curvatura
+export const BANK_MAX = 0.18; // rad
 const SPIN_TIME = 1.0;
 const ROCKET_SPEED = 520;
 export const ITEM_ROLL = 0.25; // s desde que coges un objeto hasta que se puede usar (evita gastarlo sin querer)
@@ -66,7 +68,7 @@ export const KART_TYPES = {
 const catmull = (p0, p1, p2, p3, t) => {
   const t2 = t * t, t3 = t2 * t;
   const f = (a, b, c, d) => 0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
-  return { x: f(p0[0], p1[0], p2[0], p3[0]), y: f(p0[1], p1[1], p2[1], p3[1]) };
+  return { x: f(p0[0], p1[0], p2[0], p3[0]), y: f(p0[1], p1[1], p2[1], p3[1]), h: f(p0[2] ?? 0, p1[2] ?? 0, p2[2] ?? 0, p3[2] ?? 0) };
 };
 
 /** Convierte los puntos de control en una línea central cerrada muestreada a distancia constante. */
@@ -92,7 +94,7 @@ export function buildTrack(def) {
     while (cum[j + 1] < s) j++;
     const a = dense[j], b = dense[(j + 1) % dense.length];
     const f = (s - cum[j]) / (cum[j + 1] - cum[j] || 1);
-    pts.push({ x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f });
+    pts.push({ x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, h: a.h + (b.h - a.h) * f });
   }
   const dirs = pts.map((_, i) => {
     const a = pts[(i - 1 + n) % n], b = pts[(i + 1) % n];
@@ -101,6 +103,13 @@ export function buildTrack(def) {
   });
   const ang = dirs.map((d) => Math.atan2(d.y, d.x));
   const curv = ang.map((_, i) => angleDiff(ang[(i + 1) % n], ang[(i - 1 + n) % n]) / (2 * spacing));
+  // Peralte (solo para el dibujo): curvatura suavizada; el interior de la curva queda más bajo.
+  const BANK_W = 8;
+  const bank = curv.map((_, i) => {
+    let sum = 0;
+    for (let k = -BANK_W; k <= BANK_W; k++) sum += curv[(i + k + n) % n];
+    return clamp((sum / (2 * BANK_W + 1)) * BANK_K, -BANK_MAX, BANK_MAX);
+  });
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const p of pts) {
     minX = Math.min(minX, p.x); minY = Math.min(minY, p.y);
@@ -108,7 +117,7 @@ export function buildTrack(def) {
   }
   const pad = 400;
   return {
-    name: def.name, theme: def.theme, halfWidth: def.halfWidth, padDefs: def.pads ?? [], hazardDefs: def.hazards ?? [], pts, dirs, ang, curv, n, spacing, length,
+    name: def.name, theme: def.theme, halfWidth: def.halfWidth, padDefs: def.pads ?? [], hazardDefs: def.hazards ?? [], pts, dirs, ang, curv, bank, n, spacing, length,
     bounds: { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad },
   };
 }
