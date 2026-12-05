@@ -1,12 +1,12 @@
 // Salas online de Derrape Total sobre Firebase Realtime Database.
 // Estructura de {ruta}/{CÓDIGO}, con ruta kart (Derrape Total) o kart3d (Derrape Total 3D); reglas en database.rules.json:
-//   meta     { host, state: 'lobby' | 'racing', track, diff, seed, startAt, race, at }  (solo el anfitrión)
+//   meta     { host, proto, state: 'lobby' | 'racing', track, diff, seed, startAt, race, at }  (solo el anfitrión; proto: net.js PROTO)
 //   slots/n  uid de quien ocupa el kart n (0 = anfitrión)
-//   players/{uid} { name, slot }
+//   players/{uid} { name, slot, proto }
 //   karts/n  estado del kart n (net.js: packKart), 10 veces por segundo; los de la máquina los manda el anfitrión
 //   fx/{id}  manchas y cohetes lanzados { k, r: carrera, o: kart, x, y, a, tg }
 import { realtime } from '../../core/online.js';
-import { makeCode, freeSlot, CODE_RE } from './net.js';
+import { makeCode, freeSlot, CODE_RE, PROTO, roomVersionError } from './net.js';
 
 const STALE = 6 * 3600 * 1000; // una sala abandonada se puede reutilizar a las 6 h
 
@@ -104,9 +104,9 @@ export async function createRoom(name, path = 'kart') {
     const ref = D.ref(db, `${path}/${code}`);
     // Si otro la acaba de crear con el mismo código, las reglas lo rechazan: se prueba otro código.
     const ok = await D.set(ref, {
-      meta: { host: uid, state: 'lobby', track: 0, seed: 0, startAt: 0, race: 0, at: D.serverTimestamp() },
+      meta: { host: uid, proto: PROTO, state: 'lobby', track: 0, seed: 0, startAt: 0, race: 0, at: D.serverTimestamp() },
       slots: { 0: uid },
-      players: { [uid]: { name, slot: '0' } },
+      players: { [uid]: { name, slot: '0', proto: PROTO } },
     }).then(() => true, () => false);
     if (!ok) continue;
     await D.onDisconnect(ref).remove();
@@ -115,7 +115,7 @@ export async function createRoom(name, path = 'kart') {
   throw fail('busy');
 }
 
-/** Entra en una sala por su código. Lanza Error con code: bad-code | no-room | full | offline. */
+/** Entra en una sala por su código. Lanza Error con code: bad-code | no-room | update | old-room | full | offline. */
 export async function joinRoom(code, name, path = 'kart') {
   if (!CODE_RE.test(code)) throw fail('bad-code');
   const c = await connect();
@@ -123,6 +123,8 @@ export async function joinRoom(code, name, path = 'kart') {
   const base = `${path}/${code}`;
   const meta = (await D.get(D.ref(db, `${base}/meta`))).val();
   if (!meta || c.serverNow() - (meta.at ?? 0) > STALE) throw fail('no-room');
+  const version = roomVersionError(meta);
+  if (version) throw fail(version);
   for (let tries = 0; tries < 6; tries++) {
     const slots = (await D.get(D.ref(db, `${base}/slots`))).val();
     const n = freeSlot(slots);
@@ -134,7 +136,7 @@ export async function joinRoom(code, name, path = 'kart') {
     }
     try {
       await D.onDisconnect(D.ref(db, `${base}/slots/${n}`)).remove();
-      await D.set(D.ref(db, `${base}/players/${uid}`), { name, slot: String(n) });
+      await D.set(D.ref(db, `${base}/players/${uid}`), { name, slot: String(n), proto: PROTO });
       // Al cerrar la pestaña o perder la conexión se libera el sitio. Las reglas de cada borrado se comprueban
       // al apuntarlo, así que van después de existir el jugador (y el kart antes que el jugador).
       await D.onDisconnect(D.ref(db, `${base}/karts/${n}`)).remove();

@@ -36,6 +36,8 @@ function para(text, cls) {
 const ERRORS = {
   'bad-code': 'El código tiene 4 letras.',
   'no-room': 'No existe ninguna sala con ese código.',
+  update: 'Actualiza la app para jugar en esta sala.',
+  'old-room': 'Esta sala es de una versión anterior del juego. Pide a quien la creó que actualice la app.',
   full: 'La sala está llena (6 pilotos).',
   busy: 'No se ha podido crear la sala. Prueba otra vez.',
   'not-configured': 'El juego online no está configurado.',

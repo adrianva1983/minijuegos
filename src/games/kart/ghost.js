@@ -3,29 +3,31 @@
 import { angleDiff } from '../../core/math.js';
 
 export const GHOST_STEP = 0.1; // s entre muestras (10 por segundo)
-const PER = 4; // x, y, ángulo, giro
+const PER = 4; // x, y, ángulo, giro (la altura va aparte, en h: las grabaciones de antes no la tienen)
 
 /** Graba la posición de un kart cada GHOST_STEP segundos desde la salida. */
 export function createRecorder(step = GHOST_STEP) {
-  const f = [];
+  const f = [], h = [];
   let next = 0;
   return {
     /** Llamar en cada paso con el tiempo de carrera (race.time). */
     add(time, k) {
       while (time >= next) {
         f.push(Math.round(k.x), Math.round(k.y), Math.round(k.angle * 100) / 100, Math.round((k.driftDir || k.steer || 0) * 10) / 10);
+        h.push(Math.round(k.z ?? 0));
         next += step;
       }
     },
-    /** La carrera grabada: { time, laps, step, f }. */
+    /** La carrera grabada: { time, laps, step, f, h }. */
     finish(time, lapTimes) {
-      return { time, laps: lapTimes.map((v) => Math.round(v * 1000) / 1000), step, f: f.slice() };
+      return { time, laps: lapTimes.map((v) => Math.round(v * 1000) / 1000), step, f: f.slice(), h: h.slice() };
     },
   };
 }
 
 /**
- * Dónde está el fantasma en ese momento: { x, y, angle, steer, done } (interpolado entre muestras),
+ * Dónde está el fantasma en ese momento: { x, y, z, angle, steer, done } (interpolado entre muestras; z es null
+ * en las grabaciones sin altura),
  * o null si no hay grabación. Al acabar su carrera se queda en la última muestra con done = true.
  */
 export function sampleGhost(g, time) {
@@ -41,6 +43,7 @@ export function sampleGhost(g, time) {
     y: f[a + 1] + (f[b + 1] - f[a + 1]) * u,
     angle: f[a + 2] + angleDiff(f[b + 2], f[a + 2]) * u,
     steer: f[a + 3] + (f[b + 3] - f[a + 3]) * u,
+    z: g.h ? g.h[i] + (g.h[j] - g.h[i]) * u : null,
     done: time >= g.time,
   };
 }
@@ -59,11 +62,12 @@ export const gapText = (d) => `${d < 0 ? '−' : '+'}${Math.abs(d).toFixed(1).re
 export const validGhost = (g) =>
   !!g && typeof g.time === 'number' && g.time > 0 && typeof g.step === 'number' && g.step > 0 &&
   Array.isArray(g.f) && g.f.length >= PER && g.f.length % PER === 0 && g.f.every(Number.isFinite) &&
-  Array.isArray(g.laps);
+  Array.isArray(g.laps) &&
+  (g.h === undefined || (Array.isArray(g.h) && g.h.length === g.f.length / PER && g.h.every(Number.isFinite)));
 
 /**
  * Repetición: dónde iba el kart grabado en ese momento y cómo iba su cronómetro
- * ({ x, y, angle, steer, done, lapTimes, lapStart }), para dibujarlo como si corriera.
+ * ({ x, y, z, angle, steer, done, lapTimes, lapStart }), para dibujarlo como si corriera.
  */
 export function replayFrame(g, time) {
   const s = sampleGhost(g, time);

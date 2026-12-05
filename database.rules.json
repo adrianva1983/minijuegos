@@ -17,7 +17,7 @@
         "players": {
           "$uid": {
             ".write": "auth != null && auth.uid === $uid",
-            ".validate": "newData.hasChildren(['name', 'slot']) && newData.child('name').isString() && newData.child('name').val().length >= 1 && newData.child('name').val().length <= 24 && newData.child('slot').isString() && newData.parent().parent().child('slots').child(newData.child('slot').val()).val() === $uid"
+            ".validate": "newData.hasChildren(['name', 'slot']) && newData.child('name').isString() && newData.child('name').val().length >= 1 && newData.child('name').val().length <= 24 && newData.child('slot').isString() && newData.parent().parent().child('slots').child(newData.child('slot').val()).val() === $uid && newData.child('proto').val() === newData.parent().parent().child('meta').child('proto').val()"
           }
         },
         "karts": {
@@ -51,7 +51,7 @@
         "players": {
           "$uid": {
             ".write": "auth != null && auth.uid === $uid",
-            ".validate": "newData.hasChildren(['name', 'slot']) && newData.child('name').isString() && newData.child('name').val().length >= 1 && newData.child('name').val().length <= 24 && newData.child('slot').isString() && newData.parent().parent().child('slots').child(newData.child('slot').val()).val() === $uid"
+            ".validate": "newData.hasChildren(['name', 'slot']) && newData.child('name').isString() && newData.child('name').val().length >= 1 && newData.child('name').val().length <= 24 && newData.child('slot').isString() && newData.parent().parent().child('slots').child(newData.child('slot').val()).val() === $uid && newData.child('proto').val() === newData.parent().parent().child('meta').child('proto').val()"
           }
         },
         "karts": {

@@ -969,12 +969,13 @@ function startKart(root, { exit }) {
     if (!f || replaySkip || replay.time > replay.run.time + 1.5) return endReplay();
     const px = me.x, py = me.y;
     Object.assign(me, { x: f.x, y: f.y, angle: f.angle, steer: f.steer, lapTimes: f.lapTimes, lapStart: f.lapStart, lapsDone: f.lapTimes.length });
+    if (f.z != null) me.z = f.z;
     me.speed = clamp(Math.hypot(me.x - px, me.y - py) / Math.max(dt, 1e-3), 0, MAX_SPEED * 1.6);
     race.time = Math.min(replay.time, replay.run.time);
     const gs = sampleGhost(ghost, replay.time);
     if (gs && !gs.done) {
       race.ghost ??= { id: me.id, look: me.look, color: me.color, drift: 0, driftDir: 0, boost: 0, spin: 0, speed: 240 };
-      Object.assign(race.ghost, { x: gs.x, y: gs.y, angle: gs.angle, steer: gs.steer });
+      Object.assign(race.ghost, { x: gs.x, y: gs.y, z: gs.z, angle: gs.angle, steer: gs.steer });
     } else race.ghost = null;
     renderer.follow(me, dt);
     shownKmh += (me.speed * KMH - shownKmh) * Math.min(1, dt * 10);
@@ -1116,7 +1117,7 @@ function startKart(root, { exit }) {
       const gs = race.phase === 'race' ? sampleGhost(ghost, race.time) : null;
       if (gs && !gs.done) {
         race.ghost ??= { id: me.id, look: me.look, color: me.color, drift: 0, driftDir: 0, boost: 0, spin: 0, speed: 240 };
-        Object.assign(race.ghost, { x: gs.x, y: gs.y, angle: gs.angle, steer: gs.steer });
+        Object.assign(race.ghost, { x: gs.x, y: gs.y, z: gs.z, angle: gs.angle, steer: gs.steer });
       } else race.ghost = null;
     }
     handleEvents();

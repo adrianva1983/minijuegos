@@ -109,3 +109,16 @@ test('records table: one line per circuit, dashes when there is no time', async 
   const lines = recordLines(['A', 'B'], { A: 21.5 }, { A: 70.25, B: 80 }, (s) => `${s}s`);
   assert.deepEqual(lines, ['A: vuelta 21.5s · carrera 70.25s', 'B: vuelta — · carrera 80s']);
 });
+
+test('the ghost remembers its height, so jumps show; old ghosts without it still play', () => {
+  const rec = createRecorder(0.1);
+  rec.add(0, { x: 0, y: 0, angle: 0, steer: 0, z: 10 });
+  rec.add(0.1, { x: 10, y: 0, angle: 0, steer: 0, z: 50 });
+  const g = rec.finish(0.2, [0.2]);
+  assert.ok(validGhost(g));
+  assert.ok(Math.abs(sampleGhost(g, 0.05).z - 30) < 1e-9);
+  const old = { time: g.time, step: g.step, laps: g.laps, f: g.f };
+  assert.ok(validGhost(old));
+  assert.equal(sampleGhost(old, 0.05).z, null);
+  assert.ok(!validGhost({ ...g, h: [1] }), 'heights must match the samples');
+});

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRace, stepRace, KART_R, KART_NAMES } from '../src/games/kart/logic.js';
 import {
-  makeCode, normalizeCode, CODE_RE, packKart, unpackKart, pushSnapshot, sampleBuffer, freeSlot, raceNames, applySnapshot,
+  makeCode, normalizeCode, CODE_RE, packKart, unpackKart, pushSnapshot, sampleBuffer, freeSlot, raceNames, applySnapshot, PROTO, roomVersionError,
 } from '../src/games/kart/net.js';
 
 const GAS = { steer: 0, throttle: 1, useItem: false };
@@ -169,4 +169,53 @@ test('a rocket explodes on a remote kart without spinning it here', () => {
   assert.equal(target.spin, 0);
   assert.equal(race.rockets.length, 0);
   assert.ok(race.events.some((e) => e.type === 'boom'));
+});
+
+test('height and track position travel with the kart; old packets without them still work', () => {
+  const race = createRace({ trackIndex: 9, seed: 3 });
+  const k = race.karts[1];
+  Object.assign(k, { z: 143.27, idx: 512 });
+  const back = unpackKart(packKart(k, race, 1));
+  assert.ok(Math.abs(back.z - 143.3) < 1e-9);
+  assert.equal(back.idx, 512);
+  const old = unpackKart(packKart(k, race, 1).slice(0, 16));
+  assert.equal(old.z, null);
+  assert.equal(old.idx, null);
+});
+
+test('the height is drawn between two snapshots too', () => {
+  const snap = (t, z) => ({ t, x: 0, y: 0, z, idx: 5, angle: 0, speed: 0, steer: 0, drift: 0, driftDir: 0, boost: 0, spin: 0, offroad: false, lapsDone: 0, progress: 0, finishTime: -1, coins: 0, race: 1 });
+  const buf = [];
+  pushSnapshot(buf, snap(1, 20));
+  pushSnapshot(buf, snap(1.1, 40));
+  assert.ok(Math.abs(sampleBuffer(buf, 1.05).z - 30) < 1e-9);
+});
+
+test('a remote kart on the bridge stays on the bridge, and one below stays below', () => {
+  const race = createRace({ trackIndex: 9, seed: 3 });
+  const t = race.track;
+  // Cruce del ocho: el punto de abajo y el de arriba que caen en el mismo sitio.
+  let lo = -1, hi = -1;
+  t.pts.forEach((p, i) => {
+    if (Math.hypot(p.x - 1500, p.y - 1000) > 40) return;
+    if (lo < 0 || p.h < t.pts[lo].h) lo = i;
+    if (hi < 0 || p.h > t.pts[hi].h) hi = i;
+  });
+  assert.ok(t.pts[hi].h - t.pts[lo].h > 100);
+  const k = race.karts[1];
+  const at = (i, z, idx) => ({ ...unpackKart(packKart(k, race, 1)), x: t.pts[i].x, y: t.pts[i].y, z, idx });
+  k.idx = lo; // venía de abajo…
+  applySnapshot(race, k, at(hi, t.pts[hi].h, hi)); // …pero el paquete dice que va arriba
+  assert.ok(Math.abs(k.idx - hi) < 6, `${k.idx} vs ${hi}`);
+  assert.ok(Math.abs(k.z - t.pts[hi].h) < 1);
+  applySnapshot(race, k, at(lo, t.pts[lo].h, lo));
+  assert.ok(Math.abs(k.idx - lo) < 6, `${k.idx} vs ${lo}`);
+  assert.ok(Math.abs(k.z - t.pts[lo].h) < 1);
+});
+
+test('rooms carry a protocol number: a different one cannot be joined', () => {
+  assert.equal(roomVersionError({ proto: PROTO }), null);
+  assert.equal(roomVersionError({ proto: PROTO + 1 }), 'update');
+  assert.equal(roomVersionError({}), 'old-room');
+  assert.equal(roomVersionError({ proto: PROTO - 1 }), 'old-room');
 });
