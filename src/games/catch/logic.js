@@ -10,8 +10,8 @@ export const BASKET_W = 84;
 export const LIVES = 3;
 export const MAX_LIVES = 5;
 export const FRUITS = ['🍎', '🍌', '🍇', '🍓', '🍊', '🍐', '🍑', '🥝'];
-const ITEM_R = 18;
-const BASKET_SPEED = 900; // px/s con el teclado
+export const ITEM_R = 18;
+export const BASKET_SPEED = 900; // px/s con el teclado
 
 /** Ritmo según los segundos jugados: cada cuánto cae algo, a qué velocidad y cuántas bombas. */
 export function pace(time) {
