@@ -86,5 +86,5 @@ test('a throwing listener does not break saveBest', () => {
 test('allBests returns the four games', () => {
   const s = fakeStore();
   saveBest('snake', 12, s);
-  assert.deepEqual(allBests(s), { snake: 12, bricks: 0, runner: 0, memory: 0, kart: 0, catch: 0, slide: 0 });
+  assert.deepEqual(allBests(s), { snake: 12, bricks: 0, runner: 0, memory: 0, kart: 0, kart3d: 0, catch: 0, slide: 0 });
 });

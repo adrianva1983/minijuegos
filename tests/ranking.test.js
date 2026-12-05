@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { GAME_IDS, MAX_SCORE, validateName, defaultName, shouldSubmit, scoresToUpload } from '../src/core/ranking-logic.js';
 
 test('game ids and score caps', () => {
-  assert.deepEqual(GAME_IDS, ['snake', 'bricks', 'runner', 'memory', 'kart', 'catch', 'slide']);
-  assert.deepEqual(MAX_SCORE, { snake: 100000, bricks: 1000000, runner: 1000000, memory: 1000000, kart: 100000, catch: 1000000, slide: 1000000 });
+  assert.deepEqual(GAME_IDS, ['snake', 'bricks', 'runner', 'memory', 'kart', 'kart3d', 'catch', 'slide']);
+  assert.deepEqual(MAX_SCORE, { snake: 100000, bricks: 1000000, runner: 1000000, memory: 1000000, kart: 100000, kart3d: 100000, catch: 1000000, slide: 1000000 });
 });
 
 test('validateName trims and limits to 20 real characters', () => {

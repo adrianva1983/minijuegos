@@ -255,12 +255,12 @@ function buildTexture(track) {
 
 // Hojas de sprites generadas con Gemini (fondo quitado y recortadas): [x, y, ancho, alto] de cada dibujo.
 const loadSheet = (file) => (typeof Image === 'undefined' ? null : Object.assign(new Image(), { src: new URL(file, import.meta.url).href }));
-const ready = (img) => !!img && img.complete && img.naturalWidth > 0;
-const DECOR = loadSheet('./decor.webp');
-const DECOR_F = [[0, 0, 171, 200], [173, 0, 153, 200], [328, 70, 200, 130], [530, 34, 200, 166], [732, 0, 137, 200], [871, 0, 169, 200], [1042, 51, 200, 149], [1244, 41, 200, 159], [1446, 0, 79, 200], [1527, 0, 138, 200], [1667, 0, 162, 200], [1831, 59, 200, 141]];
-const ITEMS = loadSheet('./items.webp');
-const ITEM_F = { tires: [0, 0, 118, 160], barrel: [120, 0, 100, 160], cone: [222, 0, 139, 160], concrete: [363, 56, 160, 104], box: [525, 0, 142, 160], rocket: [669, 70, 160, 90], coin: [831, 3, 160, 157], oil: [993, 21, 160, 139] };
-const BLOCK_OF = { meadow: 'tires', desert: 'barrel', neon: 'concrete', snow: 'tires', beach: 'barrel', volcano: 'concrete', jungle: 'box', night: 'tires', sky: 'box' };
+export const ready = (img) => !!img && img.complete && img.naturalWidth > 0;
+export const DECOR = loadSheet('./decor.webp');
+export const DECOR_F = [[0, 0, 171, 200], [173, 0, 153, 200], [328, 70, 200, 130], [530, 34, 200, 166], [732, 0, 137, 200], [871, 0, 169, 200], [1042, 51, 200, 149], [1244, 41, 200, 159], [1446, 0, 79, 200], [1527, 0, 138, 200], [1667, 0, 162, 200], [1831, 59, 200, 141]];
+export const ITEMS = loadSheet('./items.webp');
+export const ITEM_F = { tires: [0, 0, 118, 160], barrel: [120, 0, 100, 160], cone: [222, 0, 139, 160], concrete: [363, 56, 160, 104], box: [525, 0, 142, 160], rocket: [669, 70, 160, 90], coin: [831, 3, 160, 157], oil: [993, 21, 160, 139] };
+export const BLOCK_OF = { meadow: 'tires', desert: 'barrel', neon: 'concrete', snow: 'tires', beach: 'barrel', volcano: 'concrete', jungle: 'box', night: 'tires', sky: 'box' };
 /** Decorado de cada tema: fotograma, altura en el mundo y peso al sortear. */
 const DECOR_SET = {
   meadow: [[0, 120, 5], [1, 145, 4], [2, 42, 3], [3, 48, 2]],
@@ -305,7 +305,7 @@ function boltPath(g, r) {
 
 /** Caja de objeto: burbuja translúcida que deja ver el objeto que vas a coger. */
 /** Escudo (burbuja azul que parpadea al acabarse) e imán (anillo rosa que gira) alrededor del kart. */
-function drawAura(g, x, y, s, k, t) {
+export function drawAura(g, x, y, s, k, t) {
   const r = 22 * s;
   if (r < 2) return;
   g.save();
@@ -334,7 +334,7 @@ function drawAura(g, x, y, s, k, t) {
   g.restore();
 }
 
-function drawItemBubble(g, x, y, r, item, t, itemsOk) {
+export function drawItemBubble(g, x, y, r, item, t, itemsOk) {
   const tint = BUBBLE_TINT[item] ?? '255,255,255';
   const pulse = 1 + Math.sin(t * 5) * 0.04;
   g.save();
@@ -390,7 +390,7 @@ function drawItemBubble(g, x, y, r, item, t, itemsOk) {
   g.restore();
 }
 
-function buildScenery(track, seed) {
+export function buildScenery(track, seed) {
   const rng = makeRng(seed);
   const items = [];
   const hw = track.halfWidth;

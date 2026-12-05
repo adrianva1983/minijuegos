@@ -33,6 +33,40 @@
           }
         }
       }
+    },
+    "kart3d": {
+      "$code": {
+        ".read": "auth != null",
+        ".write": "auth != null && (data.child('meta/host').val() === auth.uid || ((!data.child('meta').exists() || now - data.child('meta/at').val() > 21600000) && newData.child('meta/host').val() === auth.uid))",
+        ".validate": "$code.matches(/^[A-Z]{4}$/)",
+        "meta": {
+          ".validate": "newData.hasChildren(['host', 'state', 'at'])"
+        },
+        "slots": {
+          "$n": {
+            ".write": "auth != null && ((!data.exists() && newData.val() === auth.uid && root.child('kart3d').child($code).child('meta').exists()) || (data.val() === auth.uid && !newData.exists()))",
+            ".validate": "$n.matches(/^[0-5]$/) && newData.isString()"
+          }
+        },
+        "players": {
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid",
+            ".validate": "newData.hasChildren(['name', 'slot']) && newData.child('name').isString() && newData.child('name').val().length >= 1 && newData.child('name').val().length <= 24 && newData.child('slot').isString() && newData.parent().parent().child('slots').child(newData.child('slot').val()).val() === $uid"
+          }
+        },
+        "karts": {
+          "$slot": {
+            ".write": "auth != null && root.child('kart3d').child($code).child('players').child(auth.uid).child('slot').val() === $slot",
+            ".validate": "$slot.matches(/^[0-5]$/)"
+          }
+        },
+        "fx": {
+          "$id": {
+            ".write": "auth != null && root.child('kart3d').child($code).child('players').child(auth.uid).exists()",
+            ".validate": "!newData.exists() || newData.hasChildren(['k', 'r', 'o'])"
+          }
+        }
+      }
     }
   }
 }

@@ -26,7 +26,7 @@ const CONFETTI = ['#ffcf3f', '#ff5c7a', '#4cd964', '#5cb8ff', '#b18cff', '#ff9f4
 
 // Configuración del juego en marcha: Derrape Total (dibujo plano) o Derrape Total 3D.
 // Los dos comparten este código; solo corre uno a la vez, así que basta con una variable de módulo.
-const BASE = { id: 'kart', title: 'Derrape Total', prefix: 'mj:kart', tracks: TRACKS, cups: CUPS, room: 'kart', render3d: null };
+const BASE = { id: 'kart', title: 'Derrape Total', emoji: '🏎️', prefix: 'mj:kart', tracks: TRACKS, cups: CUPS, room: 'kart', render3d: null };
 let cfg = BASE;
 
 const NAME_KEY = () => `${cfg.prefix}-name`;
@@ -669,6 +669,8 @@ export default createKartGame({
 
 function startKart(root, { exit }) {
   const view = createCanvas(root);
+  // Juego 3D: un solo dibujo WebGL para toda la sesión (null si no hay WebGL: se usa el plano).
+  const r3d = cfg.render3d ? cfg.render3d(root) : null;
   const input = createInput(root);
   const hud = createHud(root);
   const particles = createParticles(Math.random, 300);
@@ -750,6 +752,7 @@ function startKart(root, { exit }) {
   if (debug) {
     window.__kartRace = () => race; // solo para pruebas
     window.__kartNet = () => net;
+    window.__kart3d = () => r3d;
   }
 
   const paintItem = () => {
@@ -791,7 +794,10 @@ function startKart(root, { exit }) {
   }
 
   function setupRace(i, title) {
-    renderer = createRenderer(race.track, i + 1);
+    if (r3d) {
+      r3d.setTrack(race.track, i + 1);
+      renderer = r3d;
+    } else renderer = createRenderer(race.track, i + 1);
     renderer.resize(view.width, view.height);
     renderer.follow(race.karts[meId], 0);
     particles.clear();
@@ -1185,6 +1191,7 @@ function startKart(root, { exit }) {
     const off = shake.offset();
     ctx.save();
     ctx.translate(off.x, off.y);
+    renderer.shake?.(off.x, off.y);
     renderer.draw(ctx, w, h, race, t, particles);
     ctx.restore();
     const me = race.karts[meId];
@@ -1260,7 +1267,7 @@ function startKart(root, { exit }) {
   // ---------- Carrera online ----------
   function showIntro() {
     showOverlay(root, {
-      title: '🏎️ Derrape Total',
+      title: `${cfg.emoji} ${cfg.title}`,
       text: '3 copas de 3 circuitos contra 5 rivales, en Fácil, Normal o Difícil.\nEl 1.º suma 15 puntos, el 2.º 12, el 3.º 10…\nDerrapa en las curvas para coger turbo.',
       buttons: [
         { label: '¡A correr!', onClick: openCups },
@@ -1537,6 +1544,7 @@ function startKart(root, { exit }) {
     brakeBtn.remove();
     window.removeEventListener('keydown', onPauseKey);
     document.removeEventListener('visibilitychange', onHidden);
+    r3d?.dispose();
     view.destroy();
     if (debug) delete window.__kartRace;
   };
