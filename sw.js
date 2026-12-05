@@ -1,7 +1,7 @@
 // Service worker: guarda la app para que funcione sin conexión.
 // Estrategia: red primero (para recibir actualizaciones) con respaldo en caché si no hay red o tarda > 3 s.
 // Al cambiar ficheros, sube CACHE para forzar la recarga de la caché.
-const CACHE = 'mj-v18';
+const CACHE = 'mj-v19';
 const ASSETS = [
   './',
   'index.html',
@@ -16,6 +16,7 @@ const ASSETS = [
   'src/firebase-config.js',
   'src/main.js',
   'src/core/audio.js',
+  'src/core/music.js',
   'src/core/canvas.js',
   'src/core/fx.js',
   'src/core/input.js',

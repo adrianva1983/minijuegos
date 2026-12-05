@@ -48,6 +48,13 @@ function audio() {
   return ctx;
 }
 
+/** Contexto de audio y salida general (para la música). null si no hay Web Audio. */
+export function audioOut() {
+  const a = audio();
+  return a ? { ctx: a, out: master } : null;
+}
+export const mutedNow = () => muted();
+
 /** Call from a user gesture so browsers allow sound. */
 export function unlockAudio() {
   const a = audio();

@@ -14,6 +14,7 @@ import { createHud, showOverlay } from '../../core/ui.js';
 import { saveBest, getBest } from '../../core/storage.js';
 import { createParticles, createShake, createToasts } from '../../core/fx.js';
 import { sfx, vibrate, createEngine } from '../../core/audio.js';
+import { createMusic } from '../../core/music.js';
 import { clamp, angleDiff } from '../../core/math.js';
 
 const ITEM_ICON = { turbo: '⚡', oil: '🛢️', rocket: '🚀', shield: '🛡️', triple: '⚡', magnet: '🧲', storm: '🌩️' };
@@ -284,6 +285,7 @@ export default {
     const shake = createShake();
     const toasts = createToasts();
     const engine = createEngine();
+    const music = createMusic(); // una canción por tema de circuito; suena desde la salida
 
     const itemBtn = document.createElement('button');
     itemBtn.className = 'kart-item';
@@ -510,6 +512,7 @@ export default {
     function showTrialResults() {
       state = 'results';
       engine.set(0);
+      music.stop();
       const me = race.karts[meId];
       addToBank(me.coins);
       const name = race.track.name;
@@ -536,6 +539,7 @@ export default {
       if (!canPause()) return;
       paused = true;
       engine.set(0);
+      music.stop();
       pauseBtn.hidden = driftBtn.hidden = brakeBtn.hidden = true;
       driftBtn.held = brakeBtn.held = false;
       const me = race.karts[meId];
@@ -567,6 +571,7 @@ export default {
       race = null;
       renderer = null;
       engine.set(0);
+      music.stop();
       hud.set('');
       showIntro();
     }
@@ -578,13 +583,18 @@ export default {
     };
     window.addEventListener('keydown', onPauseKey);
     // Al cambiar de pestaña o apagar la pantalla, la carrera se queda en pausa.
-    const onHidden = () => { if (document.hidden) pause(); };
+    const onHidden = () => {
+      if (!document.hidden) return;
+      music.stop(); // online no hay pausa: la música vuelve sola al volver a la pestaña
+      pause();
+    };
     document.addEventListener('visibilitychange', onHidden);
 
     function showResults() {
       if (race.trial) return showTrialResults();
       state = 'results';
       engine.set(0);
+      music.stop();
       const order = standings(race);
       order.forEach((k, i) => { cup.points[k.id] += CUP_POINTS[i]; });
       const me = race.karts[meId];
@@ -697,6 +707,7 @@ export default {
         }
       }
       engine.set(clamp(me.speed / (MAX_SPEED * 1.45), 0, 1), me.boost > 0);
+      if (race.phase === 'race') music.play(race.track.theme.kind);
       wasOff = race.phase === 'race' && me.offroad;
       if (me.finished) {
         finishTimer += dt;
@@ -1010,6 +1021,7 @@ export default {
     function showOnlineResults() {
       state = 'results';
       engine.set(0);
+      music.stop();
       const order = standings(race);
       const lines = order.map((k, i) => `${MEDAL[i] ?? ordinal(i + 1)} ${k.isPlayer ? 'Tú' : k.name}${net.humans.has(k.id) ? '' : ' 🤖'} · ${totalText(race, k)}`);
       const place = order.indexOf(race.karts[meId]) + 1;
@@ -1041,6 +1053,7 @@ export default {
       room.leave();
       state = 'intro';
       engine.set(0);
+      music.stop();
       showIntro();
     }
 
@@ -1052,6 +1065,7 @@ export default {
       net?.room.leave();
       stop();
       engine.stop();
+      music.stop();
       input.destroy();
       hud.destroy();
       itemBtn.remove();
