@@ -51,6 +51,17 @@ export const DIFFICULTY_IDS = Object.keys(DIFFICULTIES);
 
 export const KART_COLORS = ['#ffcf3f', '#ff5c7a', '#4cd964', '#5cb8ff', '#b18cff', '#ff9f43'];
 export const KART_NAMES = ['Tú', 'Bólido', 'Turbina', 'Petardo', 'Gominola', 'Tornillo'];
+export const COLOR_NAMES = ['Amarillo', 'Rojo', 'Verde', 'Azul', 'Morado', 'Naranja'];
+
+/**
+ * Tipos de kart para el jugador: cada uno gana en algo y pierde en otra cosa (top: velocidad punta,
+ * accel: aceleración, turn: giro). price: monedas que hay que juntar para desbloquearlo.
+ */
+export const KART_TYPES = {
+  classic: { name: 'Equilibrado', emoji: '🏎️', top: 1, accel: 1, turn: 1, price: 0 },
+  light: { name: 'Pluma', emoji: '🪶', top: 0.97, accel: 1.25, turn: 1.12, price: 100 },
+  heavy: { name: 'Bala', emoji: '🚀', top: 1.05, accel: 0.82, turn: 0.9, price: 250 },
+};
 
 const catmull = (p0, p1, p2, p3, t) => {
   const t2 = t * t, t3 = t2 * t;
@@ -132,8 +143,10 @@ export const pointAt = (track, i, lateral) => {
 /**
  * Nueva carrera. trial: contrarreloj (un solo kart, el tuyo, sin cajas de objetos).
  * items: 'all' (con objetos especiales) o 'classic' (solo turbo, aceite y cohete; online).
+ * look: color (0-5) del kart del jugador; el rival que lo llevaba se queda con el suyo.
+ * kartType: tipo de kart del jugador (KART_TYPES).
  */
-export function createRace({ trackIndex = 0, seed = 1, laps = LAPS, playerId = 0, names = KART_NAMES, difficulty = 'normal', trial = false, items = 'all' } = {}) {
+export function createRace({ trackIndex = 0, seed = 1, laps = LAPS, playerId = 0, names = KART_NAMES, difficulty = 'normal', trial = false, items = 'all', look = null, kartType = 'classic' } = {}) {
   if (trial) names = [names[playerId] ?? KART_NAMES[0]], playerId = 0;
   const level = DIFFICULTIES[difficulty] ?? DIFFICULTIES.normal;
   const track = buildTrack(TRACKS[trackIndex % TRACKS.length]);
@@ -151,7 +164,7 @@ export function createRace({ trackIndex = 0, seed = 1, laps = LAPS, playerId = 0
     // (cajas, monedas) sale igual en todos los dispositivos.
     const skill = level.skill[0] + rng() * (level.skill[1] - level.skill[0]), lane = (rng() - 0.5) * 0.9;
     return {
-      id, name, color: KART_COLORS[id], isPlayer: id === playerId,
+      id, name, color: KART_COLORS[id], look: id, isPlayer: id === playerId,
       x: p.x, y: p.y, angle: track.ang[idx], speed: 0,
       idx, lateral: lat, lapsDone: -1, half: true, progress: -track.n + idx,
       finished: false, finishTime: 0, place: 0, lapTimes: [], lapStart: 0,
@@ -160,6 +173,16 @@ export function createRace({ trackIndex = 0, seed = 1, laps = LAPS, playerId = 0
       skill: id === playerId ? 1 : skill, top: id === playerId ? 1 : level.top, lane, itemAt: null,
     };
   });
+  // Garaje: color y tipo de kart del jugador (no gastan números al azar: la carrera sale igual).
+  const me = karts[playerId];
+  if (me && look !== null && look !== me.look && KART_COLORS[look]) {
+    const other = karts.find((q) => q.look === look);
+    if (other) Object.assign(other, { look: me.look, color: me.color });
+    Object.assign(me, { look, color: KART_COLORS[look] });
+  }
+  const type = KART_TYPES[kartType] ?? KART_TYPES.classic;
+  if (me) Object.assign(me, { kartType: KART_TYPES[kartType] ? kartType : 'classic', top: type.top, accel: type.accel, turn: type.turn });
+
   const boxes = [];
   // Cada caja enseña el objeto que da. En cada fila están los tres de siempre y una cuarta caja
   // con un objeto especial (u otro de los tres, en online); así eliges carril.
@@ -304,7 +327,7 @@ function drive(race, k, inp, dt) {
       k.boost = Math.max(0, k.boost - dt);
     }
     const throttle = clamp(inp.throttle ?? 0, -1, 1);
-    if (throttle > 0) k.speed += ACCEL * throttle * (k.boost > 0 ? 2 : onRoad ? 1 : 0.6) * dt;
+    if (throttle > 0) k.speed += ACCEL * (k.accel ?? 1) * throttle * (k.boost > 0 ? 2 : onRoad ? 1 : 0.6) * dt;
     else if (throttle < 0) k.speed -= BRAKE * -throttle * dt;
     else k.speed -= COAST * dt;
     if (k.speed > top) k.speed = Math.max(top, k.speed - (onRoad ? OVERSPEED_DECAY : OFFROAD_DECAY) * dt);
@@ -329,7 +352,7 @@ function drive(race, k, inp, dt) {
       k.driftDir = 0;
     }
     const grip = clamp(k.speed / 90, 0, 1);
-    k.angle += steer * TURN * grip * (k.driftDir ? DRIFT_TURN : 1) * dt;
+    k.angle += steer * TURN * (k.turn ?? 1) * grip * (k.driftDir ? DRIFT_TURN : 1) * dt;
     k.itemRoll = Math.max(0, k.itemRoll - dt);
     if (inp.useItem && k.item && k.itemRoll === 0) useItem(race, k);
   }

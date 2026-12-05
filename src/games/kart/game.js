@@ -1,7 +1,7 @@
-import { createRace, stepRace, standings, raceScore, nearest, CUP_POINTS, MAX_SPEED, LAPS, KART_NAMES, DIFFICULTIES, lapClock, raceTime } from './logic.js';
+import { createRace, stepRace, standings, raceScore, nearest, CUP_POINTS, MAX_SPEED, LAPS, KART_NAMES, DIFFICULTIES, lapClock, raceTime, KART_COLORS, COLOR_NAMES, KART_TYPES } from './logic.js';
 import { packKart, unpackKart, pushSnapshot, sampleBuffer, applySnapshot, raceNames, normalizeCode, SEND_EVERY, INTERP_DELAY } from './net.js';
 import { createRoom, joinRoom } from './room.js';
-import { showOnlineMenu, showLobby, showCupMenu, showTrackMenu } from './lobby.js';
+import { showOnlineMenu, showLobby, showCupMenu, showTrackMenu, showGarage } from './lobby.js';
 import { createRecorder, sampleGhost, lapGap, gapText, validGhost } from './ghost.js';
 import { currentUser } from '../../core/online.js';
 import { botInput } from './bots.js';
@@ -32,10 +32,19 @@ const PREFS_KEY = 'mj:kart-prefs';
 const loadPrefs = () => {
   try {
     const p = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}');
-    return { cup: CUPS[p.cup] ? p.cup : 0, difficulty: DIFFICULTIES[p.difficulty] ? p.difficulty : 'normal' };
-  } catch { return { cup: 0, difficulty: 'normal' }; }
+    return {
+      cup: CUPS[p.cup] ? p.cup : 0,
+      difficulty: DIFFICULTIES[p.difficulty] ? p.difficulty : 'normal',
+      look: KART_COLORS[p.look] ? p.look : 0,
+      kartType: KART_TYPES[p.kartType] ? p.kartType : 'classic',
+    };
+  } catch { return { cup: 0, difficulty: 'normal', look: 0, kartType: 'classic' }; }
 };
-const savePrefs = (p) => { try { localStorage.setItem(PREFS_KEY, JSON.stringify(p)); } catch { /* sin almacenamiento */ } };
+const savePrefs = (p) => { try { localStorage.setItem(PREFS_KEY, JSON.stringify({ ...loadPrefs(), ...p })); } catch { /* sin almacenamiento */ } };
+// Monedas juntadas en todas las carreras (para desbloquear karts en el garaje).
+const BANK_KEY = 'mj:kart-bank';
+const loadBank = () => { try { return Math.max(0, Number(localStorage.getItem(BANK_KEY)) || 0); } catch { return 0; } };
+const addToBank = (n) => { try { localStorage.setItem(BANK_KEY, String(loadBank() + n)); } catch { /* sin almacenamiento */ } };
 const r1 = (v) => Math.round(v * 10) / 10;
 // Mejor vuelta de cada circuito en este dispositivo: { nombre: segundos }
 const LAPS_KEY = 'mj:kart-laps';
@@ -330,6 +339,9 @@ export default {
     let cupIdx = debug ? CUPS.findIndex((c) => c.tracks.includes(startTrack)) : prefs.cup;
     let raceIdx = debug ? CUPS[cupIdx].tracks.indexOf(startTrack) : 0;
     let difficulty = prefs.difficulty;
+    let look = prefs.look, kartType = prefs.kartType;
+    // Un tipo de kart que aún no se puede pagar (p. ej. preferencias de otra versión) vuelve al clásico.
+    if (loadBank() < KART_TYPES[kartType].price) kartType = 'classic';
     let race = null, renderer = null;
     let state = 'intro'; // intro | racing | results
     let lapRecord = null;
@@ -368,7 +380,7 @@ export default {
       ghost = null;
       recorder = null;
       const trackIndex = CUPS[cupIdx].tracks[i];
-      race = createRace({ trackIndex, seed: (Date.now() ^ (trackIndex * 7919)) >>> 0, difficulty });
+      race = createRace({ trackIndex, seed: (Date.now() ^ (trackIndex * 7919)) >>> 0, difficulty, look, kartType });
       setupRace(trackIndex, `Carrera ${i + 1}/3 · ${race.track.name}`);
     }
 
@@ -376,7 +388,7 @@ export default {
     function startTrial(i) {
       trialIdx = i;
       meId = 0;
-      race = createRace({ trackIndex: i, seed: (Date.now() ^ (i * 7919)) >>> 0, trial: true });
+      race = createRace({ trackIndex: i, seed: (Date.now() ^ (i * 7919)) >>> 0, trial: true, look, kartType });
       ghost = loadGhost(race.track.name);
       recorder = createRecorder();
       setupRace(i, `Contrarreloj · ${race.track.name}`);
@@ -499,6 +511,7 @@ export default {
       state = 'results';
       engine.set(0);
       const me = race.karts[meId];
+      addToBank(me.coins);
       const name = race.track.name;
       const prev = ghost?.time ?? null;
       const best = prev === null || me.finishTime < prev;
@@ -579,6 +592,7 @@ export default {
       const pts = raceScore(place, me.coins);
       cup.score += pts;
       cup.time += me.finishTime;
+      addToBank(me.coins);
       const lines = order.map((k, i) => `${MEDAL[i] ?? ordinal(i + 1)} ${k.isPlayer ? 'Tú' : k.name} · ${totalText(race, k)} · +${CUP_POINTS[i]}`);
       if (raceIdx < CUPS[cupIdx].tracks.length - 1) {
         showOverlay(root, {
@@ -641,7 +655,7 @@ export default {
         if (race.phase === 'race' && !me.finished) recorder.add(race.time, me);
         const gs = race.phase === 'race' ? sampleGhost(ghost, race.time) : null;
         if (gs && !gs.done) {
-          race.ghost ??= { id: me.id, color: me.color, drift: 0, driftDir: 0, boost: 0, spin: 0, speed: 240 };
+          race.ghost ??= { id: me.id, look: me.look, color: me.color, drift: 0, driftDir: 0, boost: 0, spin: 0, speed: 240 };
           Object.assign(race.ghost, { x: gs.x, y: gs.y, angle: gs.angle, steer: gs.steer });
         } else race.ghost = null;
       }
@@ -799,9 +813,22 @@ export default {
         buttons: [
           { label: '¡A correr!', onClick: openCups },
           { label: '⏱ Contrarreloj', onClick: openTrial },
+          { label: '🔧 Garaje', onClick: openGarage },
           { label: '🌐 Carrera online', onClick: () => openOnline() },
           { label: 'Volver al menú', onClick: exit },
         ],
+      });
+    }
+
+    function openGarage() {
+      showGarage(root, {
+        colors: KART_COLORS, colorNames: COLOR_NAMES, types: KART_TYPES, look, kartType, bank: loadBank(),
+        onDone: (l, tp) => {
+          look = l;
+          kartType = tp;
+          savePrefs({ look, kartType });
+          showIntro();
+        },
       });
     }
 

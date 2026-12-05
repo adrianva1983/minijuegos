@@ -398,3 +398,15 @@ body {
 .kart-drift { right: calc(max(16px, env(safe-area-inset-right)) + 88px); }
 .kart-brake { right: calc(max(16px, env(safe-area-inset-right)) + 162px); }
 .kart-brake.on { background: rgba(255, 92, 122, 0.45); }
+
+/* Garaje de Derrape Total */
+.swatch-row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+.swatch {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.25);
+  cursor: pointer;
+}
+.swatch[aria-pressed="true"] { border-color: #fff; box-shadow: 0 0 0 3px var(--accent); }
+.choice:disabled { opacity: 0.5; cursor: not-allowed; }

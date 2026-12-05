@@ -240,3 +240,69 @@ export function showTrackMenu(root, { tracks, records, selected = 0, onStart, on
   go.focus();
   return c.close;
 }
+
+/** Barra de 4 puntos para comparar karts: «●●●○». v: 0..1 */
+const dots = (v) => '●'.repeat(Math.max(1, Math.round(v * 4))).padEnd(4, '○');
+
+/**
+ * Garaje: color y tipo de kart. Los tipos con precio se desbloquean al juntar monedas (bank).
+ * onDone(look, tipo) al cerrar con «Listo».
+ */
+export function showGarage(root, { colors, colorNames, types, look, kartType, bank, onDone }) {
+  const c = card(root, '🔧 Garaje');
+  let lookSel = look, typeSel = kartType;
+  c.box.appendChild(para(`Tienes ${bank} 🪙 juntadas en las carreras.`, 'choice-hint'));
+  const colorLabel = para('Color');
+  colorLabel.className = 'choice-label';
+  const colorRow = document.createElement('div');
+  colorRow.className = 'swatch-row';
+  const swatches = colors.map((col, i) => {
+    const b = document.createElement('button');
+    b.className = 'swatch';
+    b.style.background = col;
+    b.setAttribute('aria-label', colorNames[i]);
+    b.title = colorNames[i];
+    b.addEventListener('click', (e) => { e.stopPropagation(); lookSel = i; paint(); });
+    colorRow.appendChild(b);
+    return b;
+  });
+  const typeLabel = para('Kart');
+  typeLabel.className = 'choice-label';
+  const typeCol = document.createElement('div');
+  typeCol.className = 'choice-col';
+  const ids = Object.keys(types);
+  // Escala de las barras: del peor al mejor de cada característica.
+  const range = (key) => {
+    const v = ids.map((id) => types[id][key]);
+    return [Math.min(...v), Math.max(...v)];
+  };
+  const bar = (key, v) => {
+    const [lo, hi] = range(key);
+    return dots(hi === lo ? 0.75 : 0.25 + 0.75 * ((v - lo) / (hi - lo)));
+  };
+  const typeBtns = ids.map((id) => {
+    const tp = types[id];
+    const locked = bank < tp.price;
+    const b = document.createElement('button');
+    b.className = 'choice cup-choice';
+    b.innerHTML = '<strong></strong><small></small>';
+    b.querySelector('strong').textContent = `${tp.emoji} ${tp.name}${locked ? ` · 🔒 ${tp.price} 🪙` : ''}`;
+    b.querySelector('small').textContent = `Punta ${bar('top', tp.top)} · Aceleración ${bar('accel', tp.accel)} · Giro ${bar('turn', tp.turn)}`;
+    b.disabled = locked;
+    b.addEventListener('click', (e) => { e.stopPropagation(); typeSel = id; paint(); });
+    typeCol.appendChild(b);
+    return b;
+  });
+  const paint = () => {
+    swatches.forEach((b, i) => b.setAttribute('aria-pressed', String(i === lookSel)));
+    typeBtns.forEach((b, i) => b.setAttribute('aria-pressed', String(ids[i] === typeSel)));
+  };
+  paint();
+  const row = document.createElement('div');
+  row.className = 'overlay-buttons';
+  const done = button('Listo', true, () => { c.close(); onDone(lookSel, typeSel); });
+  row.append(done);
+  c.box.append(colorLabel, colorRow, typeLabel, typeCol, row);
+  done.focus();
+  return c.close;
+}

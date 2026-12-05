@@ -553,7 +553,7 @@ function drawKartSprite(g, x, y, s, k, rel, t) {
   k.visDrift = (k.visDrift ?? 0) + (drifting - (k.visDrift ?? 0)) * 0.15;
   const vd = k.visDrift;
   const flip = back < 0 ? -1 : 1;
-  const frame = FRAME_OF_KART[k.id % FRAME_OF_KART.length];
+  const frame = FRAME_OF_KART[(k.look ?? k.id) % FRAME_OF_KART.length];
   const body = prepareBody();
   g.save();
   g.translate(x + vs * w * 0.05 - vd * w * 0.1, y + h * 0.04);
