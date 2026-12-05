@@ -8,31 +8,10 @@ import { clamp } from '../../core/math.js';
 import { createParticles, createShake, createToasts } from '../../core/fx.js';
 import { sfx, vibrate } from '../../core/audio.js';
 
-const GRID = 64;
-
 function shade(hex, amt) {
   const n = parseInt(hex.slice(1), 16);
   const r = clamp((n >> 16) + amt, 0, 255), g = clamp(((n >> 8) & 255) + amt, 0, 255), b = clamp((n & 255) + amt, 0, 255);
   return `rgb(${r},${g},${b})`;
-}
-
-// Sprites de orbe pre-dibujados (un brillo radial por color): mucho más rápido que gradientes por frame.
-const orbSprites = new Map();
-function orbSprite(color) {
-  let c = orbSprites.get(color);
-  if (c) return c;
-  c = document.createElement('canvas');
-  c.width = c.height = 64;
-  const g = c.getContext('2d');
-  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  grad.addColorStop(0, '#ffffff');
-  grad.addColorStop(0.18, color);
-  grad.addColorStop(0.4, color + '88');
-  grad.addColorStop(1, color + '00');
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 64, 64);
-  orbSprites.set(color, c);
-  return c;
 }
 
 /** Traces a smooth path through the body (tail → head) using midpoints. */
@@ -47,76 +26,374 @@ function tracePath(ctx, segs) {
   ctx.lineTo(segs[0].x, segs[0].y);
 }
 
+// ---- Gráficos (rediseñados con Gemini): todo lo caro se cachea por color o por lienzo ----
+const orbCache = new Map();
+const snakePalettes = new Map();
+let arenaTile = null;
+const arenaPatterns = new WeakMap();
+let arenaVignette = null;
+
+function rgbaOf(hex, a) {
+  const c = hex.startsWith('#') ? parseInt(hex.slice(1), 16) : 0;
+  if (!hex.startsWith('#')) {
+    const m = hex.match(/\d+/g) || [255, 255, 255];
+    return `rgba(${m[0]},${m[1]},${m[2]},${a})`;
+  }
+  return `rgba(${(c >> 16) & 255},${(c >> 8) & 255},${c & 255},${a})`;
+}
+
+function snakePalette(color) {
+  let p = snakePalettes.get(color);
+  if (p) return p;
+  p = {
+    outline: shade(color, -105),
+    shadow: shade(color, -60),
+    band: shade(color, -38),
+    bandLight: shade(color, 26),
+    rim: rgbaOf(shade(color, 95), 0.32),
+    boostOuter: rgbaOf(color, 0.14),
+    boostMid: rgbaOf(shade(color, 45), 0.28),
+    boostCore: rgbaOf(shade(color, 110), 0.48),
+    iris: shade(color, -30),
+  };
+  snakePalettes.set(color, p);
+  return p;
+}
+
 function drawSnake(ctx, s, lookAngle, t) {
   const segs = s.segments;
+  const len = segs.length;
+  if (!len) return;
   const r = bodyRadius(s.length);
+  const pal = snakePalette(s.color);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  // Contorno (y brillo si va con turbo)
-  tracePath(ctx, segs);
+  // Turbo: trazos aditivos y pulsos que recorren el cuerpo (sin shadowBlur)
   if (s.boosting) {
-    ctx.shadowColor = s.color;
-    ctx.shadowBlur = 18 + Math.sin(t * 30) * 6;
+    const pulse = Math.sin(t * 24) * 0.14 + 1;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    tracePath(ctx, segs);
+    ctx.strokeStyle = pal.boostOuter;
+    ctx.lineWidth = r * 3.5 * pulse;
+    ctx.stroke();
+    ctx.strokeStyle = pal.boostMid;
+    ctx.lineWidth = r * 2.55 * pulse;
+    ctx.stroke();
+    ctx.strokeStyle = pal.boostCore;
+    ctx.lineWidth = r * 2.12;
+    ctx.stroke();
+    const flow = (t * 14) % 4;
+    ctx.fillStyle = pal.boostCore;
+    for (let i = Math.floor(flow) + 2; i < len - 1; i += 4) {
+      ctx.beginPath();
+      ctx.arc(segs[i].x, segs[i].y, r * 1.38 * (1 - (i / len) * 0.45), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
   }
-  ctx.strokeStyle = shade(s.color, -90);
-  ctx.lineWidth = r * 2 + 3;
-  ctx.stroke();
-  ctx.shadowBlur = 0;
 
-  // Cuerpo
-  ctx.strokeStyle = s.color;
-  ctx.lineWidth = r * 2;
-  ctx.stroke();
-
-  // Manchas a lo largo del lomo
-  const spot = shade(s.color, -45);
-  ctx.fillStyle = spot;
-  for (let i = 4; i < segs.length - 1; i += 4) {
-    ctx.beginPath();
-    ctx.arc(segs[i].x, segs[i].y, r * 0.5, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Brillo superior (luz que viene de arriba a la izquierda)
+  // Sombra sobre el suelo
   ctx.save();
-  ctx.translate(-r * 0.22, -r * 0.3);
+  ctx.translate(r * 0.18, r * 0.28);
   tracePath(ctx, segs);
-  ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-  ctx.lineWidth = r * 0.7;
+  ctx.strokeStyle = 'rgba(6, 5, 18, 0.34)';
+  ctx.lineWidth = r * 2.15;
   ctx.stroke();
   ctx.restore();
 
-  // Cabeza
-  const h = segs[0];
-  const hr = r * 1.1;
-  ctx.fillStyle = s.color;
-  ctx.beginPath();
-  ctx.arc(h.x, h.y, hr, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = shade(s.color, -90);
-  ctx.lineWidth = 1.5;
+  // Contorno y volumen: base oscura y cuerpo desplazado hacia la luz
+  tracePath(ctx, segs);
+  ctx.strokeStyle = pal.outline;
+  ctx.lineWidth = r * 2 + 3.5;
   ctx.stroke();
+  ctx.strokeStyle = pal.shadow;
+  ctx.lineWidth = r * 2;
+  ctx.stroke();
+  ctx.save();
+  ctx.translate(-r * 0.13, -r * 0.16);
+  tracePath(ctx, segs);
+  ctx.strokeStyle = s.color;
+  ctx.lineWidth = r * 1.72;
+  ctx.stroke();
+  ctx.restore();
 
-  // Ojos que miran hacia donde quiere ir
-  const ex = Math.cos(s.angle), ey = Math.sin(s.angle);
-  const lx = Math.cos(lookAngle), ly = Math.sin(lookAngle);
-  for (const side of [-1, 1]) {
-    const ox = h.x + ex * hr * 0.3 - ey * hr * 0.48 * side;
-    const oy = h.y + ey * hr * 0.3 + ex * hr * 0.48 * side;
-    ctx.fillStyle = '#fff';
+  // Escamas y bandas (como mucho unas 90 por serpiente, para no pesar en el móvil)
+  const step = Math.max(r > 18 ? 3 : 2, Math.ceil(len / 90));
+  for (let i = len - 2; i >= 2; i -= step) {
+    const curr = segs[i], prev = segs[i - 1];
+    const ang = Math.atan2(prev.y - curr.y, prev.x - curr.x);
+    const sr = r * Math.max(0.58, 1 - (i / (len + 8)) * 0.38);
+    ctx.save();
+    ctx.translate(curr.x, curr.y);
+    ctx.rotate(ang);
+    ctx.fillStyle = ((i / step) | 0) % 3 === 0 ? pal.band : pal.bandLight;
     ctx.beginPath();
-    ctx.arc(ox, oy, hr * 0.36, 0, Math.PI * 2);
+    ctx.ellipse(-sr * 0.08, 0, sr * 0.56, sr * 0.84, 0, -Math.PI * 0.62, Math.PI * 0.62);
     ctx.fill();
-    ctx.fillStyle = '#14122b';
+    ctx.fillStyle = pal.rim;
     ctx.beginPath();
-    ctx.arc(ox + lx * hr * 0.15, oy + ly * hr * 0.15, hr * 0.19, 0, Math.PI * 2);
+    ctx.ellipse(-sr * 0.02, -sr * 0.32, sr * 0.34, sr * 0.22, -0.2, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#fff';
-    ctx.beginPath();
-    ctx.arc(ox + lx * hr * 0.15 - hr * 0.06, oy + ly * hr * 0.15 - hr * 0.07, hr * 0.06, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.restore();
   }
+
+  // Reflejo continuo en el lomo
+  ctx.save();
+  ctx.translate(-r * 0.28, -r * 0.34);
+  tracePath(ctx, segs);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)';
+  ctx.lineWidth = r * 0.42;
+  ctx.stroke();
+  ctx.restore();
+
+  // Cabeza con hocico hacia donde va
+  const h = segs[0];
+  const hr = r * 1.16;
+  ctx.save();
+  ctx.translate(h.x, h.y);
+  ctx.rotate(s.angle);
+  ctx.fillStyle = 'rgba(6, 5, 18, 0.34)';
+  ctx.beginPath();
+  ctx.ellipse(hr * 0.22, hr * 0.24, hr * 1.32, hr * 0.98, 0, 0, Math.PI * 2);
+  ctx.fill();
+  const headShape = () => {
+    ctx.beginPath();
+    ctx.moveTo(hr * 1.35, 0);
+    ctx.bezierCurveTo(hr * 1.35, hr * 0.52, hr * 0.65, hr * 1.02, -hr * 0.15, hr * 0.98);
+    ctx.bezierCurveTo(-hr * 0.78, hr * 0.94, -hr * 1.05, hr * 0.52, -hr * 1.05, 0);
+    ctx.bezierCurveTo(-hr * 1.05, -hr * 0.52, -hr * 0.78, -hr * 0.94, -hr * 0.15, -hr * 0.98);
+    ctx.bezierCurveTo(hr * 0.65, -hr * 1.02, hr * 1.35, -hr * 0.52, hr * 1.35, 0);
+    ctx.closePath();
+  };
+  headShape();
+  ctx.fillStyle = pal.shadow;
+  ctx.fill();
+  ctx.lineWidth = 2.2;
+  ctx.strokeStyle = pal.outline;
+  ctx.stroke();
+  ctx.save();
+  ctx.scale(0.88, 0.85);
+  ctx.translate(-hr * 0.04, -hr * 0.08);
+  headShape();
+  ctx.fillStyle = s.color;
+  ctx.fill();
+  ctx.restore();
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
+  ctx.beginPath();
+  ctx.ellipse(hr * 0.36, -hr * 0.26, hr * 0.52, hr * 0.22, -0.15, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = pal.outline;
+  ctx.beginPath();
+  ctx.arc(hr * 0.98, -hr * 0.22, Math.max(1.1, hr * 0.065), 0, Math.PI * 2);
+  ctx.arc(hr * 0.98, hr * 0.22, Math.max(1.1, hr * 0.065), 0, Math.PI * 2);
+  ctx.fill();
+
+  // Ojos que miran hacia donde quiere ir (cejas fruncidas con turbo)
+  const relLook = lookAngle - s.angle;
+  const lx = Math.cos(relLook), ly = Math.sin(relLook);
+  for (const side of [-1, 1]) {
+    const ex = hr * 0.22, ey = hr * 0.54 * side, eyeR = hr * 0.36;
+    ctx.fillStyle = pal.outline;
+    ctx.beginPath();
+    ctx.arc(ex, ey, eyeR * 1.12, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#f8f9ff';
+    ctx.beginPath();
+    ctx.arc(ex, ey, eyeR, 0, Math.PI * 2);
+    ctx.fill();
+    const px = ex + lx * eyeR * 0.38, py = ey + ly * eyeR * 0.38;
+    ctx.fillStyle = pal.iris;
+    ctx.beginPath();
+    ctx.arc(px, py, eyeR * 0.62, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#0e0c21';
+    ctx.beginPath();
+    ctx.arc(px + lx * eyeR * 0.08, py + ly * eyeR * 0.08, eyeR * 0.42, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(px - eyeR * 0.18, py - eyeR * 0.2, eyeR * 0.18, 0, Math.PI * 2);
+    ctx.arc(px + eyeR * 0.16, py + eyeR * 0.16, eyeR * 0.08, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = pal.outline;
+    ctx.lineWidth = Math.max(1.5, hr * 0.11);
+    ctx.beginPath();
+    if (s.boosting) {
+      ctx.moveTo(ex + eyeR * 0.72, ey - side * eyeR * 0.35);
+      ctx.lineTo(ex - eyeR * 0.55, ey - side * eyeR * 0.85);
+    } else {
+      ctx.arc(ex, ey, eyeR * 1.06, side > 0 ? 0.15 : -Math.PI + 0.35, side > 0 ? Math.PI - 0.35 : -0.15);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// Orbe tipo gema con halo, pre-dibujado una vez por color
+function orbSprite(color) {
+  let c = orbCache.get(color);
+  if (c) return c;
+  const size = 64, half = 32;
+  c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d');
+  const halo = g.createRadialGradient(half, half, 2, half, half, half);
+  halo.addColorStop(0, rgbaOf(shade(color, 90), 0.95));
+  halo.addColorStop(0.26, rgbaOf(color, 0.72));
+  halo.addColorStop(0.55, rgbaOf(color, 0.22));
+  halo.addColorStop(1, rgbaOf(color, 0));
+  g.fillStyle = halo;
+  g.fillRect(0, 0, size, size);
+  g.strokeStyle = rgbaOf(shade(color, 75), 0.45);
+  g.lineWidth = 1.4;
+  g.beginPath();
+  g.arc(half, half, 11.5, 0, Math.PI * 2);
+  g.stroke();
+  const core = g.createRadialGradient(half - 2, half - 2.5, 0.5, half, half, 8.5);
+  core.addColorStop(0, '#ffffff');
+  core.addColorStop(0.45, shade(color, 85));
+  core.addColorStop(0.85, color);
+  core.addColorStop(1, shade(color, -35));
+  g.fillStyle = core;
+  g.beginPath();
+  g.arc(half, half, 8.2, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = 'rgba(255, 255, 255, 0.85)';
+  g.beginPath();
+  g.ellipse(half - 2.6, half - 2.8, 2.6, 1.5, -0.6, 0, Math.PI * 2);
+  g.fill();
+  orbCache.set(color, c);
+  return c;
+}
+
+// Suelo de hexágonos (una loseta repetida) y viñeta hacia el borde
+function arenaPattern(ctx) {
+  let p = arenaPatterns.get(ctx);
+  if (p) return p;
+  if (!arenaTile) {
+    const r = 32;
+    const w = r * 3;
+    const h = Math.round(r * Math.sqrt(3) * 3);
+    arenaTile = document.createElement('canvas');
+    arenaTile.width = w;
+    arenaTile.height = h;
+    const g = arenaTile.getContext('2d');
+    g.fillStyle = '#12102c';
+    g.fillRect(0, 0, w, h);
+    const dx = r * 1.5, dy = r * Math.sqrt(3);
+    const hex = (cx, cy, rad, fill, stroke, lw) => {
+      g.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const a = (Math.PI / 3) * i;
+        if (i === 0) g.moveTo(cx + Math.cos(a) * rad, cy + Math.sin(a) * rad);
+        else g.lineTo(cx + Math.cos(a) * rad, cy + Math.sin(a) * rad);
+      }
+      g.closePath();
+      if (fill) {
+        g.fillStyle = fill;
+        g.fill();
+      }
+      g.strokeStyle = stroke;
+      g.lineWidth = lw;
+      g.stroke();
+    };
+    for (let col = -1; col <= 3; col++) {
+      for (let row = -1; row <= 4; row++) {
+        const cx = col * dx;
+        const cy = row * dy + (col & 1 ? dy * 0.5 : 0);
+        const checker = (((col + row) % 3) + 3) % 3;
+        const cellFill = checker === 0 ? 'rgba(138, 114, 255, 0.032)' : checker === 1 ? 'rgba(42, 210, 201, 0.018)' : null;
+        hex(cx, cy, r - 1, cellFill, 'rgba(155, 132, 255, 0.075)', 1.2);
+        if (checker === 0) hex(cx, cy, r * 0.52, null, 'rgba(155, 132, 255, 0.045)', 1);
+        g.fillStyle = 'rgba(180, 160, 255, 0.11)';
+        g.beginPath();
+        g.arc(cx + r, cy, 1.3, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+  }
+  p = ctx.createPattern(arenaTile, 'repeat');
+  arenaPatterns.set(ctx, p);
+  return p;
+}
+
+function arenaVignetteSprite() {
+  if (arenaVignette) return arenaVignette;
+  const size = 1024, half = 512;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(half, half, half * 0.35, half, half, half);
+  grad.addColorStop(0, 'rgba(8, 6, 22, 0)');
+  grad.addColorStop(0.62, 'rgba(8, 6, 22, 0.16)');
+  grad.addColorStop(0.86, 'rgba(18, 8, 36, 0.48)');
+  grad.addColorStop(0.96, 'rgba(55, 12, 48, 0.72)');
+  grad.addColorStop(1, 'rgba(95, 18, 58, 0.88)');
+  g.fillStyle = grad;
+  g.beginPath();
+  g.arc(half, half, half, 0, Math.PI * 2);
+  g.fill();
+  arenaVignette = c;
+  return c;
+}
+
+function drawArena(ctx, world, t, vx0, vx1, vy0, vy1) {
+  const R = world.radius;
+  ctx.fillStyle = '#090718';
+  ctx.fillRect(vx0 - 20, vy0 - 20, vx1 - vx0 + 40, vy1 - vy0 + 40);
+
+  // Suelo recortado al círculo (solo el trozo visible)
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(0, 0, R, 0, Math.PI * 2);
+  ctx.clip();
+  const x0 = Math.max(-R, vx0), y0 = Math.max(-R, vy0), x1 = Math.min(R, vx1), y1 = Math.min(R, vy1);
+  if (x1 > x0 && y1 > y0) {
+    ctx.fillStyle = arenaPattern(ctx);
+    ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+  }
+  // Anillos concéntricos para saber lo lejos que está el borde
+  ctx.strokeStyle = 'rgba(155, 132, 255, 0.055)';
+  ctx.lineWidth = 2;
+  for (const frac of [0.35, 0.68, 0.9]) {
+    ctx.beginPath();
+    ctx.arc(0, 0, R * frac, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.drawImage(arenaVignetteSprite(), -R, -R, R * 2, R * 2);
+  ctx.restore();
+
+  // Muro de energía: trazos concéntricos con alfa y pulso (sin shadowBlur)
+  const pulse = Math.sin(t * 3.2), pulseFast = Math.sin(t * 7.5);
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(0, 0, R, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(255, 56, 104, 0.11)';
+  ctx.lineWidth = 46 + pulse * 6;
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255, 72, 118, 0.22)';
+  ctx.lineWidth = 24 + pulse * 4;
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255, 110, 148, 0.45)';
+  ctx.lineWidth = 11 + pulseFast * 1.5;
+  ctx.stroke();
+  ctx.strokeStyle = '#ff5c84';
+  ctx.lineWidth = 4.5;
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255, 225, 235, 0.85)';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+  ctx.rotate(t * 0.18);
+  ctx.strokeStyle = 'rgba(255, 190, 210, 0.55)';
+  ctx.lineWidth = 3;
+  ctx.setLineDash([42, 78, 14, 78]);
+  ctx.beginPath();
+  ctx.arc(0, 0, R - 7, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
 }
 
 function rankOf(world) {
@@ -271,29 +548,8 @@ export default {
       const vx0 = cam.x - halfW, vx1 = cam.x + halfW, vy0 = cam.y - halfH, vy1 = cam.y + halfH;
       const visible = (x, y, m) => x > vx0 - m && x < vx1 + m && y > vy0 - m && y < vy1 + m;
 
-      // Suelo de la arena con cuadrícula
-      ctx.fillStyle = '#17143a';
-      ctx.beginPath();
-      ctx.arc(0, 0, world.radius, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.save();
-      ctx.clip();
-      ctx.strokeStyle = 'rgba(177,140,255,0.07)';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      for (let x = Math.floor(vx0 / GRID) * GRID; x < vx1; x += GRID) { ctx.moveTo(x, vy0); ctx.lineTo(x, vy1); }
-      for (let y = Math.floor(vy0 / GRID) * GRID; y < vy1; y += GRID) { ctx.moveTo(vx0, y); ctx.lineTo(vx1, y); }
-      ctx.stroke();
-      ctx.restore();
-      // Borde que brilla
-      ctx.shadowColor = '#ff5c7a';
-      ctx.shadowBlur = 30;
-      ctx.strokeStyle = '#ff5c7a';
-      ctx.lineWidth = 8 + Math.sin(t * 3) * 2;
-      ctx.beginPath();
-      ctx.arc(0, 0, world.radius, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.shadowBlur = 0;
+      // Suelo de hexágonos, viñeta y muro de energía
+      drawArena(ctx, world, t, vx0, vx1, vy0, vy1);
 
       // Orbes
       for (const o of world.orbs) {
