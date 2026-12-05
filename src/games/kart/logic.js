@@ -31,14 +31,14 @@ export const MUD_SPEED = 135;
 /**
  * Niveles de dificultad (solo cambian a los pilotos de la máquina):
  * skill: su velocidad respecto a la máxima; top: tope de velocidad de sus karts (×MAX_SPEED; el tuyo es 1,
- * pero tú ganas turbos derrapando); corner: cuánto frenan como mucho en las curvas;
+ * pero tú ganas turbos derrapando); corner: cuánto frenan como mucho en las curvas; seekPads: van a por las placas de turbo;
  * catchUp / slowLead: «goma» cuando van detrás o delante del jugador;
  * itemDelay: segundos que tardan en usar un objeto; scoreMul: multiplica los puntos de la copa (ranking).
  */
 export const DIFFICULTIES = {
   easy: { name: 'Fácil', emoji: '🟢', skill: [0.74, 0.82], top: 1, corner: 0.45, catchUp: 1, slowLead: 0.88, itemDelay: [3, 7], scoreMul: 0.6 },
   normal: { name: 'Normal', emoji: '🟡', skill: [0.88, 0.97], top: 1.04, corner: 0.42, catchUp: 1.06, slowLead: 0.94, itemDelay: [1, 4], scoreMul: 1 },
-  hard: { name: 'Difícil', emoji: '🔴', skill: [1.04, 1.1], top: 1.16, corner: 0.3, catchUp: 1.12, slowLead: 1, itemDelay: [0.3, 1.2], scoreMul: 1.5 },
+  hard: { name: 'Difícil', emoji: '🔴', skill: [1.04, 1.1], top: 1.16, corner: 0.3, seekPads: true, catchUp: 1.12, slowLead: 1, itemDelay: [0.3, 1.2], scoreMul: 1.5 },
 };
 export const DIFFICULTY_IDS = Object.keys(DIFFICULTIES);
 

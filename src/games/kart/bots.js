@@ -30,6 +30,17 @@ export function botInput(race, k) {
   };
   for (const o of race.oils) avoid(o, 10);
   for (const h of race.hazards ?? []) avoid(h, h.r);
+  // En Difícil van a por las placas de turbo que tengan delante (si no están esquivando algo).
+  if (level.seekPads && closest === Infinity) {
+    for (const pad of race.pads) {
+      const di = (pad.idx - k.idx + N) % N;
+      if (di >= 3 && di <= 26) {
+        lane = pad.lat;
+        lookCap = Math.max(3, di - 1);
+        break;
+      }
+    }
+  }
   lane = clamp(lane, -hw * 0.9, hw * 0.9);
 
   const look = Math.min(7 + Math.floor(k.speed * 0.05), lookCap);

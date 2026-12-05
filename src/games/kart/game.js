@@ -14,7 +14,7 @@ import { createHud, showOverlay } from '../../core/ui.js';
 import { saveBest, getBest } from '../../core/storage.js';
 import { createParticles, createShake, createToasts } from '../../core/fx.js';
 import { sfx, vibrate, createEngine } from '../../core/audio.js';
-import { clamp } from '../../core/math.js';
+import { clamp, angleDiff } from '../../core/math.js';
 
 const ITEM_ICON = { turbo: '⚡', oil: '🛢️', rocket: '🚀' };
 const ITEM_NAME = { turbo: 'Turbo', oil: 'Mancha de aceite', rocket: 'Cohete' };
@@ -178,6 +178,27 @@ function drawSpeedo(ctx, cx, cy, r, kmh, boost, offroad, t) {
   ctx.restore();
 }
 
+/** Aviso de cohete que viene a por ti: cartel rojo que parpadea, con una flecha hacia su lado. */
+function drawRocketWarning(ctx, w, h, t, side) {
+  const size = Math.round(clamp(w / 24, 15, 24));
+  const y = h * 0.6;
+  const blink = 0.55 + 0.45 * Math.abs(Math.sin(t * 9));
+  ctx.save();
+  ctx.globalAlpha = blink;
+  ctx.font = `900 ${size}px system-ui, sans-serif`;
+  const txt = `${side < 0 ? '◀ ' : ''}🚀 ¡Cohete!${side > 0 ? ' ▶' : ''}`;
+  const tw = ctx.measureText(txt).width + size * 1.4;
+  ctx.fillStyle = 'rgba(255,59,79,0.88)';
+  ctx.beginPath();
+  ctx.roundRect(w / 2 - tw / 2, y - size, tw, size * 2, size);
+  ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(txt, w / 2, y + 1);
+  ctx.restore();
+}
+
 /** Semáforo de salida: se encienden las rojas una a una y al final todas en verde. */
 function drawLights(ctx, w, h, lit, green) {
   const r = clamp(Math.min(w, h) * 0.045, 14, 30), gap = r * 0.6;
@@ -314,6 +335,7 @@ export default {
     let lapRecord = null;
     let trialIdx = 0, ghost = null, recorder = null; // contrarreloj
     let paused = false, closePause = null;
+    let threat = null, warnT = 0; // aviso de cohete
     let t = 0, finishTimer = 0, steerKey = 0, useQueued = false, flash = 0, flashColor = '92,184,255';
     let goTimer = 0, shownKmh = 0, wasOff = false;
     let meId = 0; // kart que maneja este dispositivo
@@ -634,6 +656,17 @@ export default {
           burstAt(bx, by, { count: 2, color: mud, speed: 50, life: 0.4, size: 1.4, gravity: 120, angle: -Math.PI / 2, spread: 2 });
         }
       }
+      // ¿Viene un cohete a por ti? (apuntado a ti o muy cerca). Pitido mientras dure.
+      threat = null;
+      if (race.phase === 'race' && !me.finished && me.spin === 0) {
+        const r = race.rockets.find((q) => q.owner !== meId && (q.target === meId || Math.hypot(q.x - me.x, q.y - me.y) < 320));
+        if (r) {
+          const rel = angleDiff(Math.atan2(r.y - me.y, r.x - me.x), me.angle);
+          threat = { side: Math.abs(Math.abs(rel) - Math.PI) < 0.35 ? 0 : Math.sign(rel) };
+          warnT -= dt;
+          if (warnT <= 0) { sfx('count', 0.35); warnT = 0.45; }
+        }
+      }
       engine.set(clamp(me.speed / (MAX_SPEED * 1.45), 0, 1), me.boost > 0);
       wasOff = race.phase === 'race' && me.offroad;
       if (me.finished) {
@@ -714,6 +747,7 @@ export default {
         ctx.restore();
       }
       if (race.phase === 'race') drawLapTimes(ctx, me, race.time, 16, 70, lapRecord);
+      if (threat) drawRocketWarning(ctx, w, h, t, threat.side);
       ui.draw(ctx);
       const mm = Math.min(150, Math.min(w, h) * 0.3);
       drawMinimap(ctx, race, w - mm - 14, 64, mm);
