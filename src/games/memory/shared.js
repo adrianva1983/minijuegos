@@ -39,9 +39,12 @@ export function bestGrid(n, w, h, gap) {
 
 /** Coloca las cartas en la cuadrícula al tamaño que quepa (máx. 150 px). */
 export function layoutGrid(wrap, grid, cardEls) {
-  const r = wrap.getBoundingClientRect();
-  const gap = r.width < 500 ? 8 : 12;
-  const { cols, size } = bestGrid(cardEls.length, r.width, r.height, gap);
+  // Medimos el hueco interior: los temas de mundo le ponen relleno a la mesa
+  const cs = getComputedStyle(wrap);
+  const w = wrap.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  const h = wrap.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+  const gap = w < 500 ? 8 : 12;
+  const { cols, size } = bestGrid(cardEls.length, w, h, gap);
   const s = Math.floor(Math.min(size, 150));
   grid.style.gridTemplateColumns = `repeat(${cols}, ${s}px)`;
   grid.style.gap = gap + 'px';

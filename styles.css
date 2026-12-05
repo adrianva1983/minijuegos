@@ -744,7 +744,7 @@ body {
   .runner-stage.boss:hover:not(.locked) { transform: none; }
 }
 
-/* ---------- Parejas: modo Mundos (provisional, se pule con Gemini) ---------- */
+/* ---------- Parejas: modo Mundos (diseño hecho con Gemini) ---------- */
 .memory-wrap.with-panel { top: calc(max(10px, env(safe-area-inset-top)) + 128px); }
 .memory-panel {
   position: absolute;
@@ -757,32 +757,240 @@ body {
   gap: 12px;
   z-index: 2;
 }
-.memory-timebar {
-  flex: 1;
-  height: 14px;
-  border-radius: 999px;
-  background: rgba(20, 18, 43, 0.6);
-  border: 1.5px solid rgba(155, 231, 255, 0.35);
-  overflow: hidden;
-}
-.memory-timebar .fill { height: 100%; width: 100%; background: var(--accent-2); border-radius: inherit; transition: width 0.1s linear; }
-.memory-timebar .fill.low { background: var(--danger); }
-.memory-duel {
-  padding: 6px 12px 6px 6px;
-  border-radius: 16px;
-  background: rgba(20, 18, 43, 0.6);
-  border: 1.5px solid rgba(155, 231, 255, 0.25);
-}
-.memory-duel.rival-turn { border-color: var(--danger); }
-.memory-rival { width: 64px; height: 64px; flex: none; }
-.memory-duel-info { display: flex; flex-direction: column; gap: 2px; }
-.memory-duel-score { font-size: 1.15rem; font-weight: 900; color: var(--text); }
-.memory-duel-turn { font-size: 0.85rem; color: var(--muted); }
 .memory-card.peek .back { transform: rotateY(-180deg); }
 .memory-card.peek .front { transform: rotateY(0deg); }
 .memory-card.gone { visibility: hidden; }
-.memory-card.special .front { background: linear-gradient(160deg, #fff4c2, #ffd36b); }
-.memory-card.swapping { transition: transform 0.55s cubic-bezier(0.45, 0, 0.25, 1); z-index: 4; }
+
+/* Mesa de cada mundo y reverso de sus cartas */
+.memory-wrap[class*="memory-theme-"] {
+  border-radius: 24px;
+  padding: clamp(10px, 2.5vw, 18px);
+  box-sizing: border-box;
+  overflow: hidden;
+}
+.memory-wrap[class*="memory-theme-"] .memory-card .back::before {
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  font-size: 0.62em;
+  line-height: 1;
+}
+
+.memory-wrap.memory-theme-granja {
+  background-color: #3f6e33;
+  background-image:
+    radial-gradient(ellipse 90% 55% at 50% 0%, rgba(255, 232, 133, 0.28) 0%, transparent 70%),
+    radial-gradient(circle at 18% 85%, rgba(182, 134, 62, 0.35) 0%, transparent 45%),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.03) 0 18px, rgba(22, 46, 18, 0.06) 18px 36px),
+    linear-gradient(175deg, #6ba344 0%, #487b35 52%, #2f5724 100%);
+  box-shadow:
+    inset 0 0 0 4px #7c4d25,
+    inset 0 0 0 7px #a86b38,
+    inset 0 6px 18px rgba(24, 42, 16, 0.45),
+    0 12px 28px rgba(0, 0, 0, 0.45);
+}
+.memory-theme-granja .memory-card .back {
+  background-color: #b86f32;
+  background-image:
+    radial-gradient(circle at 50% 50%, rgba(255, 224, 130, 0.32) 0%, transparent 62%),
+    repeating-linear-gradient(45deg, rgba(255, 214, 102, 0.14) 0 4px, transparent 4px 10px),
+    repeating-linear-gradient(-45deg, rgba(92, 46, 14, 0.16) 0 4px, transparent 4px 10px),
+    linear-gradient(155deg, #d98a42 0%, #a85c24 55%, #7a3e14 100%);
+  box-shadow:
+    inset 0 0 0 2px #f6ca63,
+    inset 0 2px 4px rgba(255, 245, 200, 0.45),
+    0 4px 8px rgba(24, 38, 15, 0.42);
+}
+.memory-theme-granja .memory-card .back::before { content: "🌻"; opacity: 0.85; }
+
+.memory-wrap.memory-theme-mar {
+  background-color: #0b4a5e;
+  background-image:
+    radial-gradient(ellipse 75% 42% at 50% -4%, rgba(145, 250, 235, 0.36) 0%, transparent 72%),
+    radial-gradient(circle at 16% 24%, rgba(180, 255, 248, 0.22) 0 4px, transparent 5px),
+    radial-gradient(circle at 22% 18%, rgba(180, 255, 248, 0.16) 0 2.5px, transparent 3.5px),
+    radial-gradient(circle at 82% 30%, rgba(180, 255, 248, 0.2) 0 5px, transparent 6px),
+    radial-gradient(circle at 77% 22%, rgba(180, 255, 248, 0.14) 0 3px, transparent 4px),
+    radial-gradient(circle at 86% 76%, rgba(180, 255, 248, 0.16) 0 4px, transparent 5px),
+    linear-gradient(180deg, #178596 0%, #0e596e 48%, #072f42 100%);
+  box-shadow:
+    inset 0 0 0 3px #28a8b8,
+    inset 0 0 0 6px #0b3c4d,
+    inset 0 8px 20px rgba(4, 24, 36, 0.5),
+    0 12px 28px rgba(0, 0, 0, 0.5);
+}
+.memory-theme-mar .memory-card .back {
+  background-color: #0e6f87;
+  background-image:
+    radial-gradient(circle at 28% 24%, rgba(185, 255, 248, 0.35) 0%, transparent 45%),
+    radial-gradient(circle at 74% 72%, rgba(75, 227, 193, 0.25) 0 5px, transparent 6px),
+    radial-gradient(circle at 26% 76%, rgba(185, 255, 248, 0.22) 0 3px, transparent 4px),
+    repeating-radial-gradient(circle at 50% 115%, transparent 0 9px, rgba(140, 245, 232, 0.13) 10px 11px),
+    linear-gradient(160deg, #1ea3b5 0%, #0d6a82 55%, #073f54 100%);
+  box-shadow:
+    inset 0 0 0 2px #5ce8d4,
+    inset 0 2px 5px rgba(210, 255, 250, 0.45),
+    0 4px 9px rgba(4, 24, 36, 0.48);
+}
+.memory-theme-mar .memory-card .back::before { content: "🐚"; opacity: 0.8; }
+
+.memory-wrap.memory-theme-espacio {
+  background-color: #130c2e;
+  background-image:
+    radial-gradient(ellipse 68% 48% at 24% 28%, rgba(154, 77, 255, 0.32) 0%, transparent 68%),
+    radial-gradient(ellipse 60% 45% at 78% 74%, rgba(75, 227, 193, 0.2) 0%, transparent 65%),
+    radial-gradient(circle at 14% 16%, #ffffff 0 1.2px, transparent 1.8px),
+    radial-gradient(circle at 38% 12%, #ffe885 0 1.4px, transparent 2px),
+    radial-gradient(circle at 66% 19%, #ffffff 0 1px, transparent 1.6px),
+    radial-gradient(circle at 88% 14%, #9be7ff 0 1.5px, transparent 2.1px),
+    radial-gradient(circle at 12% 54%, #9be7ff 0 1.2px, transparent 1.8px),
+    radial-gradient(circle at 91% 52%, #ffffff 0 1.3px, transparent 1.9px),
+    radial-gradient(circle at 22% 86%, #ffffff 0 1.4px, transparent 2px),
+    radial-gradient(circle at 54% 90%, #ffe885 0 1.2px, transparent 1.8px),
+    radial-gradient(circle at 81% 88%, #ffffff 0 1.1px, transparent 1.7px),
+    linear-gradient(165deg, #241552 0%, #160e38 52%, #0c0721 100%);
+  box-shadow:
+    inset 0 0 0 3px #6b4ce6,
+    inset 0 0 0 6px #1e1447,
+    inset 0 8px 22px rgba(5, 2, 18, 0.65),
+    0 12px 30px rgba(0, 0, 0, 0.6);
+}
+.memory-theme-espacio .memory-card .back {
+  background-color: #291c63;
+  background-image:
+    radial-gradient(circle at 50% 45%, rgba(168, 118, 255, 0.36) 0%, transparent 62%),
+    radial-gradient(circle at 24% 25%, #ffffff 0 1.1px, transparent 1.7px),
+    radial-gradient(circle at 76% 30%, #ffe680 0 1.2px, transparent 1.8px),
+    radial-gradient(circle at 30% 76%, #7ef5e1 0 1.1px, transparent 1.7px),
+    radial-gradient(circle at 74% 74%, #ffffff 0 1px, transparent 1.6px),
+    linear-gradient(155deg, #432b9c 0%, #26185e 55%, #160d3b 100%);
+  box-shadow:
+    inset 0 0 0 2px #9d7bff,
+    inset 0 2px 5px rgba(214, 198, 255, 0.4),
+    0 4px 10px rgba(6, 3, 22, 0.58);
+}
+.memory-theme-espacio .memory-card .back::before { content: "✦"; color: var(--accent); opacity: 0.9; }
+
+/* Cartas especiales: comodín, lupa y bomba */
+.memory-card.special .front {
+  background-color: #fff3c4;
+  background-image: radial-gradient(circle at 50% 35%, #ffffff 0%, #ffe680 48%, #f5b82e 100%);
+  box-shadow:
+    inset 0 0 0 2.5px #d98a00,
+    inset 0 0 0 5px rgba(255, 255, 255, 0.65),
+    0 4px 12px rgba(255, 207, 63, 0.42);
+}
+.memory-card.special .front::after {
+  content: "✨";
+  position: absolute;
+  top: 7%;
+  right: 9%;
+  font-size: 0.36em;
+  line-height: 1;
+  pointer-events: none;
+}
+
+/* Barra de tiempo */
+.memory-timebar {
+  position: relative;
+  flex: 1;
+  height: 14px;
+  border-radius: 999px;
+  background: rgba(12, 10, 28, 0.82);
+  border: 2px solid rgba(169, 163, 214, 0.35);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.3);
+  overflow: hidden;
+  box-sizing: border-box;
+}
+.memory-timebar .fill {
+  height: 100%;
+  width: 100%;
+  border-radius: 999px;
+  background-color: var(--accent-2);
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.42) 0%, rgba(255, 255, 255, 0.08) 50%, rgba(0, 0, 0, 0.14) 100%),
+    linear-gradient(90deg, #32c5ff 0%, var(--accent-2) 55%, var(--accent) 100%);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.6);
+  transition: width 0.2s linear;
+}
+.memory-timebar .fill.low {
+  background-color: var(--danger);
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.4) 0%, rgba(255, 255, 255, 0.05) 55%, rgba(0, 0, 0, 0.18) 100%),
+    linear-gradient(90deg, #ff3358 0%, var(--danger) 55%, #ff9944 100%);
+  animation: memory-time-pulse 0.7s ease-in-out infinite alternate;
+}
+@keyframes memory-time-pulse { from { opacity: 1; } to { opacity: 0.55; } }
+
+/* Marcador del duelo con el retrato del rival */
+.memory-panel.memory-duel {
+  padding: 8px 14px 8px 8px;
+  border-radius: 18px;
+  background-color: var(--card);
+  background-image: linear-gradient(170deg, #312b69 0%, #1d1942 100%);
+  border: 2px solid rgba(169, 163, 214, 0.38);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 6px 18px rgba(0, 0, 0, 0.45);
+  color: var(--text);
+  box-sizing: border-box;
+  transition: border-color 0.28s ease, box-shadow 0.28s ease;
+}
+.memory-panel.memory-duel.rival-turn {
+  background-image: linear-gradient(170deg, #4a1e3c 0%, #281538 100%);
+  border-color: var(--danger);
+  box-shadow: inset 0 0 0 1px rgba(255, 92, 122, 0.4), 0 6px 20px rgba(255, 92, 122, 0.28);
+}
+.memory-rival {
+  flex: 0 0 64px;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background-color: var(--bg);
+  background-image: radial-gradient(circle at 50% 35%, #262256 0%, #14122b 78%);
+  border: 2.5px solid var(--accent-2);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.35);
+  transition: border-color 0.28s ease, transform 0.28s ease;
+}
+.memory-duel.rival-turn .memory-rival { border-color: var(--danger); transform: scale(1.04); }
+.memory-duel-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.memory-duel-score {
+  font-size: clamp(1.15rem, 4.2vw, 1.42rem);
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1.15;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.memory-duel-turn {
+  align-self: flex-start;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  background: rgba(75, 227, 193, 0.16);
+  color: var(--accent-2);
+  border: 1px solid rgba(75, 227, 193, 0.35);
+  transition: background-color 0.25s ease, color 0.25s ease, border-color 0.25s ease;
+}
+.memory-duel.rival-turn .memory-duel-turn {
+  background: rgba(255, 92, 122, 0.22);
+  color: #ff9cb0;
+  border-color: rgba(255, 92, 122, 0.55);
+}
+
+/* Cartas que se cruzan tras un fallo */
+.memory-card.swapping { z-index: 4; transition: transform 0.55s cubic-bezier(0.45, 0, 0.25, 1); will-change: transform; }
+.memory-card.swapping .back { box-shadow: inset 0 0 0 2px var(--accent), 0 10px 20px rgba(0, 0, 0, 0.55); }
+
 @media (prefers-reduced-motion: reduce) {
+  .memory-timebar .fill, .memory-panel.memory-duel, .memory-rival, .memory-duel-turn { transition: none; }
+  .memory-timebar .fill.low { animation: none; opacity: 1; }
+  .memory-duel.rival-turn .memory-rival { transform: none; }
   .memory-card.swapping { transition-duration: 0.01ms; }
 }
