@@ -164,3 +164,49 @@ export function showLobby(root, { room, track, onTrack, onStart, onLeave }) {
     },
   };
 }
+
+/** Elegir copa y dificultad antes de correr. onStart(copa, dificultad). */
+export function showCupMenu(root, { cups, tracks, difficulties, cup, difficulty, onStart, onBack }) {
+  const c = card(root, '🏁 Elige copa');
+  let cupSel = cup, diffSel = difficulty;
+  const cupRow = document.createElement('div');
+  cupRow.className = 'choice-col';
+  const cupBtns = cups.map((cp, i) => {
+    const b = document.createElement('button');
+    b.className = 'choice cup-choice';
+    b.innerHTML = '<strong></strong><small></small>';
+    b.querySelector('strong').textContent = `${cp.emoji} ${cp.name}`;
+    b.querySelector('small').textContent = cp.tracks.map((t) => tracks[t].name).join(' · ');
+    b.addEventListener('click', (e) => { e.stopPropagation(); cupSel = i; paint(); });
+    cupRow.appendChild(b);
+    return b;
+  });
+  const diffLabel = para('Dificultad');
+  diffLabel.className = 'choice-label';
+  const diffRow = document.createElement('div');
+  diffRow.className = 'choice-row';
+  const ids = Object.keys(difficulties);
+  const diffBtns = ids.map((id) => {
+    const b = document.createElement('button');
+    b.className = 'choice';
+    b.textContent = `${difficulties[id].emoji} ${difficulties[id].name}`;
+    b.addEventListener('click', (e) => { e.stopPropagation(); diffSel = id; paint(); });
+    diffRow.appendChild(b);
+    return b;
+  });
+  const hint = para('', 'choice-hint');
+  const paint = () => {
+    cupBtns.forEach((b, i) => b.setAttribute('aria-pressed', String(i === cupSel)));
+    diffBtns.forEach((b, i) => b.setAttribute('aria-pressed', String(ids[i] === diffSel)));
+    const mul = difficulties[diffSel].scoreMul;
+    hint.textContent = mul === 1 ? 'Puntos normales para el ranking.' : `Puntos de la copa ×${String(mul).replace('.', ',')} en el ranking.`;
+  };
+  paint();
+  const row = document.createElement('div');
+  row.className = 'overlay-buttons';
+  const go = button('¡A correr!', true, () => { c.close(); onStart(cupSel, diffSel); });
+  row.append(go, button('Volver', false, () => { c.close(); onBack(); }));
+  c.box.append(cupRow, diffLabel, diffRow, hint, row);
+  go.focus();
+  return c.close;
+}

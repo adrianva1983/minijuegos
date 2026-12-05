@@ -28,6 +28,18 @@ export const BLOCK_R = 16; // radio de un obstáculo sólido
 export const MUD_R = 34; // radio de una zona de barro
 export const MUD_SPEED = 135;
 
+/**
+ * Niveles de dificultad (solo cambian a los pilotos de la máquina):
+ * skill: su velocidad respecto a la máxima; catchUp / slowLead: «goma» cuando van detrás o delante del jugador;
+ * itemDelay: segundos que tardan en usar un objeto; scoreMul: multiplica los puntos de la copa (ranking).
+ */
+export const DIFFICULTIES = {
+  easy: { name: 'Fácil', emoji: '🟢', skill: [0.74, 0.82], catchUp: 1, slowLead: 0.88, itemDelay: [3, 7], scoreMul: 0.6 },
+  normal: { name: 'Normal', emoji: '🟡', skill: [0.86, 0.96], catchUp: 1.06, slowLead: 0.94, itemDelay: [1, 4], scoreMul: 1 },
+  hard: { name: 'Difícil', emoji: '🔴', skill: [0.95, 1.02], catchUp: 1.1, slowLead: 1, itemDelay: [0.4, 1.6], scoreMul: 1.5 },
+};
+export const DIFFICULTY_IDS = Object.keys(DIFFICULTIES);
+
 export const KART_COLORS = ['#ffcf3f', '#ff5c7a', '#4cd964', '#5cb8ff', '#b18cff', '#ff9f43'];
 export const KART_NAMES = ['Tú', 'Bólido', 'Turbina', 'Petardo', 'Gominola', 'Tornillo'];
 
@@ -108,7 +120,8 @@ export const pointAt = (track, i, lateral) => {
  * Crea una carrera. playerId: el kart que maneja este dispositivo. names: nombre de cada kart (6).
  * Con la misma semilla, todos los dispositivos de una partida online obtienen la misma pista, cajas y monedas.
  */
-export function createRace({ trackIndex = 0, seed = 1, laps = LAPS, playerId = 0, names = KART_NAMES } = {}) {
+export function createRace({ trackIndex = 0, seed = 1, laps = LAPS, playerId = 0, names = KART_NAMES, difficulty = 'normal' } = {}) {
+  const level = DIFFICULTIES[difficulty] ?? DIFFICULTIES.normal;
   const track = buildTrack(TRACKS[trackIndex % TRACKS.length]);
   const rng = makeRng(seed);
   const hw = track.halfWidth;
@@ -120,7 +133,7 @@ export function createRace({ trackIndex = 0, seed = 1, laps = LAPS, playerId = 0
     const p = pointAt(track, idx, (slot % 2 ? -1 : 1) * hw * 0.4);
     // Siempre se sacan los dos números al azar, sea quien sea el jugador: así el resto de la carrera
     // (cajas, monedas) sale igual en todos los dispositivos.
-    const skill = 0.86 + rng() * 0.1, lane = (rng() - 0.5) * 0.9;
+    const skill = level.skill[0] + rng() * (level.skill[1] - level.skill[0]), lane = (rng() - 0.5) * 0.9;
     return {
       id, name, color: KART_COLORS[id], isPlayer: id === playerId,
       x: p.x, y: p.y, angle: track.ang[idx], speed: 0,
@@ -153,7 +166,7 @@ export function createRace({ trackIndex = 0, seed = 1, laps = LAPS, playerId = 0
   });
   const hazards = track.hazardDefs.map(([f, l, kind]) => ({ ...pointAt(track, Math.floor(track.n * f), l * hw), kind, r: kind === 'mud' ? MUD_R : BLOCK_R }));
   return {
-    track, laps, karts, boxes, coins, pads, hazards, oils: [], rockets: [], rng,
+    track, laps, difficulty: level, karts, boxes, coins, pads, hazards, oils: [], rockets: [], rng,
     // Karts que mueve otro dispositivo (online): aquí no se simulan, solo se dibujan y se esquivan.
     remote: new Set(),
     phase: 'countdown', countdown: 3, time: 0, finishedCount: 0, events: [],

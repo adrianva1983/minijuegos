@@ -51,6 +51,51 @@ function buildTexture(track) {
       g.fillStyle = rng() < 0.5 ? 'rgba(120,80,30,0.35)' : 'rgba(255,240,200,0.4)';
       g.fillRect(b.minX + rng() * (b.maxX - b.minX), b.minY + rng() * (b.maxY - b.minY), 5, 5);
     }
+  } else if (theme.kind === 'snow') {
+    // Nieve con sombras azuladas y montoncitos
+    for (let i = 0; i < area / 1100; i++) {
+      const x = b.minX + rng() * (b.maxX - b.minX), y = b.minY + rng() * (b.maxY - b.minY);
+      const r = rng();
+      g.fillStyle = r < 0.6 ? 'rgba(120,160,210,0.22)' : r < 0.9 ? '#ffffff' : 'rgba(90,130,190,0.35)';
+      g.beginPath();
+      g.ellipse(x, y, r < 0.6 ? 7 : 4, r < 0.6 ? 4 : 3, 0, 0, Math.PI * 2);
+      g.fill();
+    }
+  } else if (theme.kind === 'beach') {
+    // Arena con ondas suaves y conchas
+    g.strokeStyle = 'rgba(200,160,90,0.25)';
+    g.lineWidth = 3;
+    for (let y = b.minY; y < b.maxY; y += 58) {
+      g.beginPath();
+      for (let x = b.minX; x <= b.maxX; x += 30) g.lineTo(x, y + Math.sin(x * 0.01 + y) * 10);
+      g.stroke();
+    }
+    for (let i = 0; i < area / 2200; i++) {
+      const r = rng();
+      g.fillStyle = r < 0.4 ? '#ffffff' : r < 0.7 ? '#ff9e9e' : r < 0.85 ? '#ffd27f' : 'rgba(150,110,60,0.35)';
+      g.fillRect(b.minX + rng() * (b.maxX - b.minX), b.minY + rng() * (b.maxY - b.minY), 5, 4);
+    }
+  } else if (theme.kind === 'volcano') {
+    // Roca oscura con grietas de lava
+    for (let i = 0; i < area / 1500; i++) {
+      g.fillStyle = rng() < 0.6 ? 'rgba(0,0,0,0.25)' : 'rgba(120,90,80,0.35)';
+      g.fillRect(b.minX + rng() * (b.maxX - b.minX), b.minY + rng() * (b.maxY - b.minY), 6, 5);
+    }
+    g.lineCap = 'round';
+    for (let i = 0; i < area / 60000; i++) {
+      let x = b.minX + rng() * (b.maxX - b.minX), y = b.minY + rng() * (b.maxY - b.minY), a = rng() * Math.PI * 2;
+      g.strokeStyle = 'rgba(255,110,30,0.75)';
+      g.lineWidth = 3;
+      g.beginPath();
+      g.moveTo(x, y);
+      for (let k = 0; k < 6; k++) {
+        a += (rng() - 0.5) * 1.4;
+        x += Math.cos(a) * 26;
+        y += Math.sin(a) * 26;
+        g.lineTo(x, y);
+      }
+      g.stroke();
+    }
   } else {
     g.strokeStyle = 'rgba(56,249,215,0.22)';
     g.lineWidth = 3;
@@ -151,7 +196,8 @@ function buildTexture(track) {
     });
   }
   // Barro (prado), arena movediza (desierto) o charco (neón)
-  const mudCol = { meadow: ['#6b4a2b', '#8a6440', '#4e3520'], desert: ['#c48a3f', '#dba55a', '#9c6a2c'], neon: ['#173a73', '#2a62b8', '#38f9d7'] }[theme.kind];
+  const mudCol = { meadow: ['#6b4a2b', '#8a6440', '#4e3520'], desert: ['#c48a3f', '#dba55a', '#9c6a2c'], neon: ['#173a73', '#2a62b8', '#38f9d7'],
+    snow: ['#9fd3f0', '#e3f6ff', '#6fb3dc'], beach: ['#2f9ed8', '#8fe0f8', '#1f7fb5'], volcano: ['#ff5a1f', '#ffc04d', '#b3260f'] }[theme.kind];
   for (const [f, l, kind] of track.hazardDefs) {
     if (kind !== 'mud') continue;
     onTrack(Math.floor(n * f), l * hw, () => {
@@ -185,12 +231,15 @@ const DECOR = loadSheet('./decor.webp');
 const DECOR_F = [[0, 0, 171, 200], [173, 0, 153, 200], [328, 70, 200, 130], [530, 34, 200, 166], [732, 0, 137, 200], [871, 0, 169, 200], [1042, 51, 200, 149], [1244, 41, 200, 159], [1446, 0, 79, 200], [1527, 0, 138, 200], [1667, 0, 162, 200], [1831, 59, 200, 141]];
 const ITEMS = loadSheet('./items.webp');
 const ITEM_F = { tires: [0, 0, 118, 160], barrel: [120, 0, 100, 160], cone: [222, 0, 139, 160], concrete: [363, 56, 160, 104], box: [525, 0, 142, 160], rocket: [669, 70, 160, 90], coin: [831, 3, 160, 157], oil: [993, 21, 160, 139] };
-const BLOCK_OF = { meadow: 'tires', desert: 'barrel', neon: 'concrete' };
+const BLOCK_OF = { meadow: 'tires', desert: 'barrel', neon: 'concrete', snow: 'tires', beach: 'barrel', volcano: 'concrete' };
 /** Decorado de cada tema: fotograma, altura en el mundo y peso al sortear. */
 const DECOR_SET = {
   meadow: [[0, 120, 5], [1, 145, 4], [2, 42, 3], [3, 48, 2]],
   desert: [[4, 100, 4], [5, 145, 3], [6, 62, 2], [7, 40, 3]],
   neon: [[8, 300, 5], [10, 140, 3], [11, 95, 2]],
+  snow: [[1, 150, 6], [3, 50, 3], [1, 110, 3]],
+  beach: [[5, 150, 6], [2, 42, 2], [3, 40, 2]],
+  volcano: [[3, 55, 4], [6, 70, 4], [7, 42, 3]],
 };
 
 /** Dibuja el fotograma f de una hoja con la base en (x, y) y altura h (px de pantalla). */
@@ -634,15 +683,43 @@ export function createRenderer(track, seed = 1) {
         const x = ((i * 97.3 - cam.angle * 160) % W + W) % W;
         lg.fillRect(x, (i * 37) % (hy * 0.7), 1, 1);
       }
+    } else if (theme.kind === 'volcano') {
+      // Volcán al fondo con lava en la cima y humo
+      const vx = ((W * 0.5 - cam.angle * 90) % (W * 2) + W * 2) % (W * 2) - W * 0.5;
+      const top = hy * 0.32, base = hy + 1, half = W * 0.32;
+      lg.fillStyle = '#2a1414';
+      lg.beginPath();
+      lg.moveTo(vx - half, base);
+      lg.lineTo(vx - W * 0.05, top);
+      lg.lineTo(vx + W * 0.05, top);
+      lg.lineTo(vx + half, base);
+      lg.fill();
+      lg.fillStyle = '#ff6a1f';
+      lg.beginPath();
+      lg.moveTo(vx - W * 0.05, top);
+      lg.lineTo(vx + W * 0.05, top);
+      lg.lineTo(vx + W * 0.02, top + hy * 0.12);
+      lg.lineTo(vx - W * 0.01, top + hy * 0.06);
+      lg.lineTo(vx - W * 0.03, top + hy * 0.14);
+      lg.fill();
+      for (let i = 0; i < 4; i++) {
+        const p = (t * 0.15 + i / 4) % 1;
+        lg.fillStyle = `rgba(60,40,40,${0.5 * (1 - p)})`;
+        lg.beginPath();
+        lg.arc(vx + Math.sin(i * 2 + t * 0.3) * W * 0.02 + p * W * 0.06, top - p * hy * 0.3, Math.max(2, W * (0.02 + p * 0.04)), 0, Math.PI * 2);
+        lg.fill();
+      }
     } else {
-      lg.fillStyle = theme.kind === 'desert' ? '#fff3c4' : '#ffffff';
+      lg.fillStyle = theme.kind === 'desert' ? '#fff3c4' : theme.kind === 'snow' ? '#fffbe6' : '#ffffff';
       const sx = ((W * 0.75 - cam.angle * 120) % (W * 2) + W * 2) % (W * 2) - W * 0.25;
       lg.beginPath();
       lg.arc(sx, hy * 0.3, Math.max(3, Math.min(W, H) * 0.06), 0, Math.PI * 2);
       lg.fill();
     }
     // Dos capas de colinas que se desplazan al girar
-    for (const [layer, amp, freq, speed] of [[0, 0.32, 3, 90], [1, 0.2, 5, 150]]) {
+    // En la playa, la capa de delante es el mar (casi plana).
+    const layers = theme.kind === 'beach' ? [[0, 0.28, 3, 90], [1, 0.035, 9, 150]] : [[0, 0.32, 3, 90], [1, 0.2, 5, 150]];
+    for (const [layer, amp, freq, speed] of layers) {
       lg.fillStyle = track.theme.hills[layer];
       lg.beginPath();
       lg.moveTo(0, hy + 1);

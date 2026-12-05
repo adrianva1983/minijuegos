@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TRACKS } from '../src/games/kart/tracks.js';
+import { TRACKS, CUPS } from '../src/games/kart/tracks.js';
 import {
   buildTrack, nearest, createRace, stepRace, standings, CUP_POINTS, raceScore,
-  MAX_SPEED, OFFROAD_SPEED, KART_R, MUD_SPEED, ITEM_ROLL, BLOCK_R,
+  MAX_SPEED, OFFROAD_SPEED, KART_R, MUD_SPEED, ITEM_ROLL, BLOCK_R, DIFFICULTIES, DIFFICULTY_IDS,
 } from '../src/games/kart/logic.js';
 import { botInput } from '../src/games/kart/bots.js';
 
@@ -34,7 +34,7 @@ test('buildTrack: a circle of control points gives ~2πR, evenly spaced', () => 
 });
 
 test('every circuit is a real loop whose road never overlaps itself', () => {
-  assert.equal(TRACKS.length, 3);
+  assert.equal(TRACKS.length, 6);
   for (const def of TRACKS) {
     const t = buildTrack(def);
     assert.ok(t.length > 3500 && t.length < 9000, `${def.name}: ${t.length}`);
@@ -357,5 +357,66 @@ test('bots alone finish a 3-lap race on every circuit', () => {
     assert.ok(race.karts.every((k) => k.finished), `${TRACKS[ti].name}: finished ${race.karts.filter((k) => k.finished).length}/6 in ${s.toFixed(0)} s`);
     assert.ok(s > 30, 'a race should not be trivially short');
     assert.ok(crashes <= 6, `${TRACKS[ti].name}: los bots chocan demasiado (${crashes})`);
+  }
+});
+
+test('two cups of three different circuits cover every track', () => {
+  assert.equal(CUPS.length, 2);
+  const all = CUPS.flatMap((c) => c.tracks);
+  assert.equal(all.length, 6);
+  assert.deepEqual([...new Set(all)].sort(), TRACKS.map((_, i) => i));
+});
+
+test('every circuit has its own name and a theme the renderer knows', () => {
+  assert.equal(new Set(TRACKS.map((t) => t.name)).size, TRACKS.length);
+  for (const t of TRACKS) assert.ok(['meadow', 'desert', 'neon', 'snow', 'beach', 'volcano'].includes(t.theme.kind), t.name);
+});
+
+test('difficulty changes how fast the computer drivers go, and only them', () => {
+  for (const id of DIFFICULTY_IDS) {
+    const race = createRace({ seed: 9, difficulty: id });
+    const [lo, hi] = DIFFICULTIES[id].skill;
+    for (const k of race.karts.slice(1)) assert.ok(k.skill >= lo && k.skill <= hi, id);
+    assert.equal(race.karts[0].skill, 1);
+  }
+  // Misma semilla, misma pista y cajas en cualquier dificultad.
+  assert.deepEqual(createRace({ seed: 9, difficulty: 'easy' }).boxes, createRace({ seed: 9, difficulty: 'hard' }).boxes);
+  assert.equal(createRace({ seed: 9, difficulty: 'nope' }).difficulty, DIFFICULTIES.normal);
+  assert.ok(DIFFICULTIES.easy.scoreMul < DIFFICULTIES.normal.scoreMul && DIFFICULTIES.normal.scoreMul < DIFFICULTIES.hard.scoreMul);
+});
+
+test('harder levels make the bots finish sooner', () => {
+  const avg = (id) => {
+    const race = createRace({ trackIndex: 0, seed: 4, difficulty: id });
+    race.karts.length = 6;
+    let s = 0;
+    while (!race.karts.slice(1).every((k) => k.finished) && s < 240) {
+      const inputs = {};
+      for (const k of race.karts) inputs[k.id] = k.id === 0 ? { steer: 0, throttle: 0, useItem: false } : botInput(race, k);
+      stepRace(race, inputs, 1 / 30);
+      s += 1 / 30;
+    }
+    const ks = race.karts.slice(1);
+    assert.ok(ks.every((k) => k.finished), id);
+    return ks.reduce((a, k) => a + k.finishTime, 0) / ks.length;
+  };
+  const easy = avg('easy'), normal = avg('normal'), hard = avg('hard');
+  assert.ok(easy > normal + 3, `fácil ${easy.toFixed(1)} vs normal ${normal.toFixed(1)}`);
+  assert.ok(normal > hard + 2, `normal ${normal.toFixed(1)} vs difícil ${hard.toFixed(1)}`);
+});
+
+test('bots finish every circuit on every level', () => {
+  for (const id of ['easy', 'hard']) {
+    for (let ti = 0; ti < TRACKS.length; ti++) {
+      const race = createRace({ trackIndex: ti, seed: 11, difficulty: id });
+      let s = 0;
+      while (!race.karts.every((k) => k.finished) && s < 300) {
+        const inputs = {};
+        for (const k of race.karts) inputs[k.id] = botInput(race, k);
+        stepRace(race, inputs, 1 / 30);
+        s += 1 / 30;
+      }
+      assert.ok(race.karts.every((k) => k.finished), `${id} ${TRACKS[ti].name}: ${race.karts.filter((k) => k.finished).length}/6`);
+    }
   }
 });

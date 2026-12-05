@@ -1,11 +1,11 @@
-import { createRace, stepRace, standings, raceScore, nearest, CUP_POINTS, MAX_SPEED, LAPS, KART_NAMES } from './logic.js';
+import { createRace, stepRace, standings, raceScore, nearest, CUP_POINTS, MAX_SPEED, LAPS, KART_NAMES, DIFFICULTIES } from './logic.js';
 import { packKart, unpackKart, pushSnapshot, sampleBuffer, applySnapshot, raceNames, normalizeCode, SEND_EVERY, INTERP_DELAY } from './net.js';
 import { createRoom, joinRoom } from './room.js';
-import { showOnlineMenu, showLobby } from './lobby.js';
+import { showOnlineMenu, showLobby, showCupMenu } from './lobby.js';
 import { currentUser } from '../../core/online.js';
 import { botInput } from './bots.js';
 import { createRenderer } from './render.js';
-import { TRACKS } from './tracks.js';
+import { TRACKS, CUPS } from './tracks.js';
 import { createCanvas } from '../../core/canvas.js';
 import { createInput } from '../../core/input.js';
 import { startLoop } from '../../core/loop.js';
@@ -27,7 +27,19 @@ const savedName = () => {
   try { return localStorage.getItem(NAME_KEY) || currentUser()?.name || ''; } catch { return ''; }
 };
 const rememberName = (n) => { try { localStorage.setItem(NAME_KEY, n); } catch { /* sin almacenamiento */ } };
+const PREFS_KEY = 'mj:kart-prefs';
+const loadPrefs = () => {
+  try {
+    const p = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}');
+    return { cup: CUPS[p.cup] ? p.cup : 0, difficulty: DIFFICULTIES[p.difficulty] ? p.difficulty : 'normal' };
+  } catch { return { cup: 0, difficulty: 'normal' }; }
+};
+const savePrefs = (p) => { try { localStorage.setItem(PREFS_KEY, JSON.stringify(p)); } catch { /* sin almacenamiento */ } };
 const r1 = (v) => Math.round(v * 10) / 10;
+
+// Polvo al salirse de la pista y salpicaduras en el barro, según el tema del circuito
+const DUST = { meadow: ['#7cb342', '#8a6440'], desert: ['#e9c46a', '#e9c46a'], neon: ['#38f9d7', '#38f9d7'], snow: ['#ffffff', '#cfe6ff'], beach: ['#f6dfa4', '#fff3d1'], volcano: ['#6b5a55', '#ff7a2f'] };
+const SPLASH = { meadow: '#6b4a2b', desert: '#c48a3f', neon: '#5cb8ff', snow: '#bfe6ff', beach: '#4fc3f7', volcano: '#ff7a2f' };
 
 const KMH = 0.4; // unidades del mundo por segundo -> km/h que se muestran (300 -> 120 km/h)
 const GAUGE_MAX = 200;
@@ -158,7 +170,7 @@ function drawMinimap(ctx, race, x, y, size) {
 export default {
   id: 'kart',
   title: 'Derrape Total',
-  description: 'Carreras de karts en 3 circuitos. Derrapa para coger turbo, recoge objetos y gana la copa.',
+  description: 'Carreras de karts: 2 copas, 6 circuitos y 3 dificultades. Derrapa, coge objetos y corre online con amigos.',
   emoji: '🏎️',
   start(root, { exit }) {
     const view = createCanvas(root);
@@ -179,7 +191,11 @@ export default {
     const autopilot = debug && location.search.includes('auto'); // pruebas: tu kart lo lleva la máquina
     const startTrack = debug ? clamp(Number(new URLSearchParams(location.search).get('track')) || 0, 0, TRACKS.length - 1) : 0;
 
-    let raceIdx = startTrack;
+    // Copa en juego: cupIdx (CUPS) y raceIdx = carrera dentro de la copa (0..2).
+    const prefs = loadPrefs();
+    let cupIdx = debug ? CUPS.findIndex((c) => c.tracks.includes(startTrack)) : prefs.cup;
+    let raceIdx = debug ? CUPS[cupIdx].tracks.indexOf(startTrack) : 0;
+    let difficulty = prefs.difficulty;
     let race = null, renderer = null;
     let state = 'intro'; // intro | racing | results
     let t = 0, finishTimer = 0, steerKey = 0, useQueued = false, flash = 0, flashColor = '92,184,255';
@@ -209,8 +225,9 @@ export default {
     function startRace(i) {
       raceIdx = i;
       meId = 0;
-      race = createRace({ trackIndex: i, seed: (Date.now() ^ (i * 7919)) >>> 0 });
-      setupRace(i, `Carrera ${i + 1}/3 · ${race.track.name}`);
+      const trackIndex = CUPS[cupIdx].tracks[i];
+      race = createRace({ trackIndex, seed: (Date.now() ^ (trackIndex * 7919)) >>> 0, difficulty });
+      setupRace(trackIndex, `Carrera ${i + 1}/3 · ${race.track.name}`);
     }
 
     function setupRace(i, title) {
@@ -303,7 +320,7 @@ export default {
       const pts = raceScore(place, me.coins);
       cup.score += pts;
       const lines = order.map((k, i) => `${MEDAL[i] ?? ordinal(i + 1)} ${k.isPlayer ? 'Tú' : k.name} +${CUP_POINTS[i]}`);
-      if (raceIdx < TRACKS.length - 1) {
+      if (raceIdx < CUPS[cupIdx].tracks.length - 1) {
         showOverlay(root, {
           title: `${ordinal(place)} en ${race.track.name}`,
           text: `${lines.join('\n')}\n+${pts} puntos (${me.coins} 🪙) · Total: ${cup.score}`,
@@ -316,14 +333,18 @@ export default {
       }
       const ranking = KART_NAMES.map((name, id) => ({ id, name, pts: cup.points[id] })).sort((a, b) => b.pts - a.pts);
       const cupPlace = ranking.findIndex((r) => r.id === 0) + 1;
-      const record = saveBest('kart', cup.score);
+      // La dificultad multiplica los puntos que van al ranking.
+      const level = DIFFICULTIES[difficulty];
+      const final = Math.round(cup.score * level.scoreMul);
+      const record = saveBest('kart', final);
       sfx(cupPlace === 1 ? 'win' : 'lose');
       showOverlay(root, {
-        title: cupPlace === 1 ? '🏆 ¡Copa ganada!' : `Copa: ${ordinal(cupPlace)} puesto`,
+        title: cupPlace === 1 ? `🏆 ¡${CUPS[cupIdx].name} ganada!` : `${CUPS[cupIdx].name}: ${ordinal(cupPlace)} puesto`,
         text: ranking.slice(0, 3).map((r, i) => `${MEDAL[i]} ${r.id === 0 ? 'Tú' : r.name} · ${r.pts} pts`).join('\n') +
-          `\nPuntos de la copa: ${cup.score}` + (record ? '\n¡Nuevo récord!' : `\nRécord: ${getBest('kart')}`),
+          `\nPuntos de la copa: ${final}` + (level.scoreMul === 1 ? '' : ` (${cup.score} ×${String(level.scoreMul).replace('.', ',')}, ${level.name})`) +
+          (record ? '\n¡Nuevo récord!' : `\nRécord: ${getBest('kart')}`),
         buttons: [
-          { label: 'Jugar otra copa', onClick: () => { cup.points.fill(0); cup.score = 0; startRace(0); } },
+          { label: 'Jugar otra copa', onClick: openCups },
           { label: 'Volver al menú', onClick: exit },
         ],
       });
@@ -363,7 +384,7 @@ export default {
         // Fuera de la pista: polvo (o chispas en la ciudad), temblor y ruido de rodar por el suelo
         if (me.offroad && me.spin === 0) {
           const kind = race.track.theme.kind;
-          const dust = kind === 'neon' ? '#38f9d7' : kind === 'desert' ? '#e9c46a' : Math.random() < 0.5 ? '#7cb342' : '#8a6440';
+          const dust = DUST[kind]?.[Math.random() < 0.5 ? 0 : 1] ?? DUST.meadow[0];
           for (const side of [-1, 1]) {
             burstAt(bx + sx * side, by + sy * side, { count: 1, color: dust, speed: 45, life: 0.45, size: 1.5, gravity: 60, angle: -Math.PI / 2, spread: 2.4 });
           }
@@ -371,7 +392,7 @@ export default {
           if (!wasOff) vibrate(40);
         }
         if (me.inMud && Math.random() < 0.5) {
-          const mud = race.track.theme.kind === 'neon' ? '#5cb8ff' : race.track.theme.kind === 'desert' ? '#c48a3f' : '#6b4a2b';
+          const mud = SPLASH[race.track.theme.kind] ?? SPLASH.meadow;
           burstAt(bx, by, { count: 2, color: mud, speed: 50, life: 0.4, size: 1.4, gravity: 120, angle: -Math.PI / 2, spread: 2 });
         }
       }
@@ -478,12 +499,28 @@ export default {
     function showIntro() {
       showOverlay(root, {
         title: '🏎️ Derrape Total',
-        text: 'Copa de 3 circuitos contra 5 rivales.\nEl 1.º suma 15 puntos, el 2.º 12, el 3.º 10…\nDerrapa en las curvas para coger turbo.',
+        text: '2 copas de 3 circuitos contra 5 rivales, en Fácil, Normal o Difícil.\nEl 1.º suma 15 puntos, el 2.º 12, el 3.º 10…\nDerrapa en las curvas para coger turbo.',
         buttons: [
-          { label: '¡A correr!', onClick: () => { cup.points.fill(0); cup.score = 0; startRace(startTrack); } },
+          { label: '¡A correr!', onClick: openCups },
           { label: '🌐 Carrera online', onClick: () => openOnline() },
           { label: 'Volver al menú', onClick: exit },
         ],
+      });
+    }
+
+    function openCups() {
+      showCupMenu(root, {
+        cups: CUPS, tracks: TRACKS, difficulties: DIFFICULTIES, cup: cupIdx, difficulty,
+        onStart: (c, d) => {
+          const first = debug && c === cupIdx ? raceIdx : 0; // ?debug&track=N empieza en ese circuito
+          cupIdx = c;
+          difficulty = d;
+          savePrefs({ cup: c, difficulty: d });
+          cup.points.fill(0);
+          cup.score = 0;
+          startRace(first);
+        },
+        onBack: showIntro,
       });
     }
 
@@ -587,11 +624,10 @@ export default {
       net.closeOverlay = null;
       net.humans = new Set(Object.values(net.players).map((p) => Number(p.slot)));
       meId = net.room.slot;
-      race = createRace({ trackIndex: m.track, seed: m.seed, playerId: meId, names: raceNames(net.players) });
+      race = createRace({ trackIndex: m.track, seed: m.seed, playerId: meId, names: raceNames(net.players), difficulty });
       // Aquí solo se simulan el kart propio y, en el anfitrión, los de la máquina.
       for (const k of race.karts) if (k.id !== meId && (net.humans.has(k.id) || !net.room.isHost)) race.remote.add(k.id);
       race.countdown = clamp((m.startAt - net.room.serverNow()) / 1000, 0.5, 6);
-      raceIdx = m.track;
       setupRace(m.track, `Online · ${race.track.name}`);
     }
 

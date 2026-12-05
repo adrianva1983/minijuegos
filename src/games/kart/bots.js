@@ -1,10 +1,11 @@
 // Pilotos rivales: siguen la línea central con su propio carril, frenan antes de las curvas,
 // esquivan aceite, obstáculos y barro, y usan sus objetos al rato de cogerlos.
 import { clamp, angleDiff } from '../../core/math.js';
-import { MAX_SPEED, KART_R } from './logic.js';
+import { MAX_SPEED, KART_R, DIFFICULTIES } from './logic.js';
 
 export function botInput(race, k) {
   const t = race.track;
+  const level = race.difficulty ?? DIFFICULTIES.normal;
   const N = t.n;
   const hw = t.halfWidth;
 
@@ -44,14 +45,15 @@ export function botInput(race, k) {
   const player = race.karts.find((q) => q.isPlayer);
   if (player && !k.isPlayer) {
     const gap = player.progress - k.progress; // > 0: el jugador va por delante
-    if (gap > N * 0.12) target *= 1.06;
-    else if (gap < -N * 0.18) target *= 0.94;
+    if (gap > N * 0.12) target *= level.catchUp;
+    else if (gap < -N * 0.18) target *= level.slowLead;
   }
   const throttle = k.speed < target ? 1 : k.speed > target + 35 ? -1 : 0;
 
-  // Objetos: los usa entre 1 y 4 s después de cogerlos.
+  // Objetos: los usa al rato de cogerlos (antes cuanto más difícil).
+  const [wait0, wait1] = level.itemDelay;
   if (!k.item) k.itemAt = null;
-  else if (k.itemAt === null) k.itemAt = race.time + 1 + race.rng() * 3;
+  else if (k.itemAt === null) k.itemAt = race.time + wait0 + race.rng() * (wait1 - wait0);
   const useItem = !!k.item && race.time >= k.itemAt;
 
   return { steer, throttle, useItem };
