@@ -33,7 +33,7 @@ function showStageGrid(root, progress, { onPick, onBack }) {
     const b = document.createElement('button');
     b.className = 'runner-stage' + (open ? '' : ' locked') + (stars === 3 ? ' perfect' : '');
     b.disabled = !open;
-    b.innerHTML = `<span class="num">${open ? i + 1 : '🔒'}</span><span class="name"></span><span class="stars">${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</span>`;
+    b.innerHTML = `<span class="num">${open ? '' : '🔒 '}Etapa ${i + 1}</span><span class="name"></span><span class="stars">${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</span>`;
     b.querySelector('.name').textContent = st.name;
     b.addEventListener('click', (e) => {
       e.stopPropagation();
