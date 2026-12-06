@@ -434,8 +434,9 @@ const SHEET = typeof Image === 'undefined' ? null : Object.assign(new Image(), {
 const FRAME_W = 192, FRAME_H = 166;
 const FRAME_OF_KART = [0, 1, 3, 4, 2, 5]; // id del kart -> fotograma (según KART_COLORS)
 
-function drawKart(g, x, y, s, k, rel, t) {
-  if (SHEET?.complete && SHEET.naturalWidth) return drawKartSprite(g, x, y, s, k, rel, t);
+/** shadow = false: sin la mancha del suelo (el dibujo 3D pone la suya). */
+export function drawKart(g, x, y, s, k, rel, t, shadow = true) {
+  if (SHEET?.complete && SHEET.naturalWidth) return drawKartSprite(g, x, y, s, k, rel, t, shadow);
   const w = 20 * s, h = 11 * s;
   if (w < 1.5) return;
   const side = Math.sin(rel); // -1..1: cuánto se ve el lateral
@@ -568,7 +569,7 @@ function drawHelmet(g, cx, cy, R, rgb, yaw, tilt) {
   g.restore();
 }
 
-function drawKartSprite(g, x, y, s, k, rel, t) {
+function drawKartSprite(g, x, y, s, k, rel, t, shadow = true) {
   const w = 25 * s, h = (w * FRAME_H) / FRAME_W;
   if (w < 1.5) return;
   const side = Math.sin(rel), back = Math.cos(rel);
@@ -578,10 +579,12 @@ function drawKartSprite(g, x, y, s, k, rel, t) {
   const vs = k.visSteer;
   const moving = k.speed > 30;
 
-  g.fillStyle = 'rgba(0,0,0,0.35)';
-  g.beginPath();
-  g.ellipse(x + vs * w * 0.05, y, w * 0.55, w * 0.13, 0, 0, Math.PI * 2);
-  g.fill();
+  if (shadow) {
+    g.fillStyle = 'rgba(0,0,0,0.35)';
+    g.beginPath();
+    g.ellipse(x + vs * w * 0.05, y, w * 0.55, w * 0.13, 0, 0, Math.PI * 2);
+    g.fill();
+  }
 
   // El kart va pegado al suelo (sin botes). Al derrapar se cruza: la parte de delante se va hacia
   // dentro de la curva y la de atrás hacia fuera, como en los juegos de karts.

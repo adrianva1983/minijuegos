@@ -5,10 +5,16 @@
 // resolución (como render.js), para que project() y las partículas funcionen igual.
 import * as THREE from '../../vendor/three/three.module.js';
 import { makeRng, angleDiff, clamp } from '../../core/math.js';
-import { nearest, MUD_R, KART_COLORS } from './logic.js';
+import { nearest, MUD_R } from './logic.js';
 import { roadStrip, groundAt, rampLift, layeredTerrain, roadBelow, DECK, RAMP_LEN, RAMP_H } from './track-geo.js';
-import { createKartModels } from './kart-model.js';
-import { DECOR, DECOR_F, ITEMS, ITEM_F, BLOCK_OF, buildScenery, drawItemBubble, drawAura, ready } from './render.js';
+import { DECOR, DECOR_F, ITEMS, ITEM_F, BLOCK_OF, buildScenery, drawItemBubble, drawAura, drawKart, ready } from './render.js';
+
+// Los karts son los mismos dibujos que en el 2D (drawKart), pintados en un lienzo pequeño por kart
+// que se pone en un sprite que mira a la cámara. El kart mide 25 de ancho, como en el 2D.
+const KART_W = 25;
+const KART_CANVAS = [256, 192]; // lienzo del kart (con margen para el humo, el turbo y la inclinación)
+const KART_PX = 150; // ancho en píxeles del kart dentro del lienzo
+const KART_BASE = 185; // fila del lienzo donde apoya el kart
 
 const CAM_DIST = 70; // como en render.js: la cámara va 70 por detrás del kart
 const KERB = 8;
@@ -97,7 +103,6 @@ export function createRenderer3d(container) {
   // ---------- Recursos de toda la sesión ----------
   const session = []; // cosas que se liberan en dispose()
   const keep = (x) => { session.push(x); return x; };
-  const models = createKartModels(THREE, KART_COLORS);
 
   // Mancha de sombra (degradado radial), compartida por karts, decorado y cajas.
   const blobTex = keep((() => {
@@ -861,41 +866,40 @@ export function createRenderer3d(container) {
   }
 
   // ---------- Karts ----------
-  const kartEntries = new Map(); // id -> { look, outer, model, roll, vs, vd, s }
+  const kartEntries = new Map(); // id -> { look, outer, spr, mat, tex, g }
   let ghostEntry = null;
-  const ghostMats = new Map();
 
   function makeEntry(look, ghost) {
     const outer = new THREE.Group();
     outer.rotation.order = 'YZX';
-    const model = models.make(look % KART_COLORS.length);
+    const [cw, ch] = KART_CANVAS;
+    const [c, g] = canvas2d(cw, ch);
+    const tex = canvasTex(c);
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, alphaTest: 0.02 });
     if (ghost) {
-      model.traverse((o) => {
-        if (!o.isMesh) return;
-        const swap = (m) => {
-          let g = ghostMats.get(m);
-          if (!g) {
-            g = keep(m.clone());
-            g.transparent = true;
-            g.opacity = 0.42;
-            g.depthWrite = false;
-            ghostMats.set(m, g);
-          }
-          return g;
-        };
-        o.material = Array.isArray(o.material) ? o.material.map(swap) : swap(o.material);
-      });
-    } else {
+      mat.opacity = 0.42;
+      mat.depthWrite = false;
+    }
+    const spr = new THREE.Sprite(mat);
+    spr.center.set(0.5, (ch - KART_BASE) / ch);
+    spr.scale.set((cw * KART_W) / KART_PX, (ch * KART_W) / KART_PX, 1);
+    outer.add(spr);
+    if (!ghost) {
       const shadow = new THREE.Mesh(kartShadowGeo, blobMat);
       shadow.position.y = 0.5;
       outer.add(shadow);
     }
-    outer.add(model);
     scene.add(outer);
-    return { look, outer, model, roll: 0, vs: 0, vd: 0, vl: 0, s: { steer: 0, drift: 0, spin: 0, boost: false, roll: 0, t: 0, look: 0 } };
+    return { look, outer, spr, mat, tex, g };
   }
 
-  function placeKart(e, k, t, dt) {
+  function removeEntry(e) {
+    scene.remove(e.outer);
+    e.mat.dispose();
+    e.tex.dispose();
+  }
+
+  function placeKart(e, k, t) {
     const h = heightOf(k);
     const c = hcache.get(k);
     const i = c.i;
@@ -904,57 +908,42 @@ export function createRenderer3d(container) {
     e.outer.visible = true;
     e.outer.position.set(k.x, h, k.y);
     const onRoad = Math.abs(c.lat) <= track.halfWidth + KERB;
-    // Cabeceo: la cuesta, la rampa o, en el aire, hacia donde va (sube con el morro arriba y baja con él abajo).
+    // La mancha de sombra sigue el suelo: la cuesta, la rampa o, en el aire, hacia donde va el kart.
     let pitch = Math.atan(slope[i] * rel);
     if (k.air) pitch = clamp((k.vz ?? 0) / Math.max(k.speed ?? 0, 60), -0.45, 0.45) * 0.7;
     else if (track.layers && rampLift(track, i, c.lat) > 0) pitch += Math.atan(RAMP_H / (RAMP_LEN * track.spacing)) * rel;
     e.outer.rotation.set(onRoad ? track.bank[i] * rel : 0, -yaw, pitch);
-    // Giro y derrape suavizados (como en el dibujo plano)
-    const want = k.driftDir ? k.driftDir : k.steer ?? 0;
-    e.vs += (want - e.vs) * Math.min(1, dt * 11);
-    const drifting = k.drift > 0 && k.driftDir ? k.driftDir : 0;
-    e.vd += (drifting - e.vd) * Math.min(1, dt * 9);
-    e.roll += ((k.speed ?? 0) * dt) / 3;
-    // El piloto mira hacia la curva que viene: la curvatura unos 8 puntos más allá (hacia atrás, si va marcha atrás).
-    const ahead = track.curv[(i + 8) % track.n];
-    e.vl += (clamp(ahead * 180, -1, 1) - e.vl) * Math.min(1, dt * 7);
-    const s = e.s;
-    s.look = -e.vl;
-    s.steer = -e.vs;
-    s.drift = -e.vd;
-    s.spin = k.spin > 0 ? Math.min(1, k.spin) : 0;
-    s.boost = k.boost > 0;
-    s.roll = e.roll;
-    s.t = t + k.id * 0.37;
-    models.update(e.model, s);
-    // Al derrapar, el kart se cruza un poco hacia dentro de la curva.
-    e.model.rotation.y = e.vd * -0.28;
+    // El dibujo del kart es el del 2D (con su casco que gira, humo y turbo), visto desde donde mira la cámara.
+    const [cw, ch] = KART_CANVAS;
+    e.g.clearRect(0, 0, cw, ch);
+    drawKart(e.g, cw / 2, KART_BASE - 5, KART_PX / KART_W, k, angleDiff(yaw, cam.angle), t, false);
+    e.tex.needsUpdate = true;
   }
 
-  function updateKarts(race, t, dt) {
+  function updateKarts(race, t) {
     for (const k of race.karts) {
       let e = kartEntries.get(k.id);
       const look = k.look ?? k.id;
       if (e && e.look !== look) {
-        scene.remove(e.outer);
+        removeEntry(e);
         e = null;
       }
       if (!e) {
         e = makeEntry(look, false);
         kartEntries.set(k.id, e);
       }
-      placeKart(e, k, t, dt);
+      placeKart(e, k, t);
     }
     for (const [id, e] of kartEntries) if (!race.karts[id]) e.outer.visible = false;
     const gk = race.ghost;
     if (gk) {
       const look = gk.look ?? 0;
       if (ghostEntry && ghostEntry.look !== look) {
-        scene.remove(ghostEntry.outer);
+        removeEntry(ghostEntry);
         ghostEntry = null;
       }
       ghostEntry ??= makeEntry(look, true);
-      placeKart(ghostEntry, gk, t, dt);
+      placeKart(ghostEntry, gk, t);
     } else if (ghostEntry) ghostEntry.outer.visible = false;
   }
 
@@ -1172,7 +1161,7 @@ export function createRenderer3d(container) {
       const dt = lastT === null ? 0 : clamp(t - lastT, 0, 0.1);
       lastT = t;
       measure();
-      updateKarts(race, t, dt);
+      updateKarts(race, t);
       updateItems(race, t);
       updateCamera();
       renderer.render(scene, camera);
@@ -1188,11 +1177,10 @@ export function createRenderer3d(container) {
     },
     dispose() {
       clearWorld();
-      for (const e of kartEntries.values()) scene.remove(e.outer);
+      for (const e of kartEntries.values()) removeEntry(e);
       kartEntries.clear();
-      if (ghostEntry) scene.remove(ghostEntry.outer);
+      if (ghostEntry) removeEntry(ghostEntry);
       ghostEntry = null;
-      models.dispose();
       for (const r of session) r.dispose?.();
       bgTex?.dispose();
       for (const [img, on] of pendingSheets) img.removeEventListener('load', on);

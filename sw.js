@@ -1,7 +1,7 @@
 // Service worker: guarda la app para que funcione sin conexión.
 // Estrategia: red primero (para recibir actualizaciones) con respaldo en caché si no hay red o tarda > 3 s.
 // Al cambiar ficheros, sube CACHE para forzar la recarga de la caché.
-const CACHE = 'mj-v34';
+const CACHE = 'mj-v35';
 const ASSETS = [
   './',
   'index.html',
@@ -52,7 +52,6 @@ const ASSETS = [
   'src/games/kart/tracks.js',
   'src/games/kart/render.js',
   'src/games/kart/track-geo.js',
-  'src/games/kart/kart-model.js',
   'src/games/kart/render3d.js',
   'src/games/kart3d/game.js',
   'src/games/kart/net.js',
