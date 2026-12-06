@@ -57,9 +57,9 @@ const near3 = (a, b) => a.z === undefined || b.z === undefined || sameLevel(a, b
  * itemDelay: segundos que tardan en usar un objeto; scoreMul: multiplica los puntos de la copa (ranking).
  */
 export const DIFFICULTIES = {
-  easy: { name: 'Fácil', emoji: '🟢', skill: [0.74, 0.82], top: 1, corner: 0.45, catchUp: 1, slowLead: 0.88, itemDelay: [3, 7], scoreMul: 0.6 },
-  normal: { name: 'Normal', emoji: '🟡', skill: [0.88, 0.97], top: 1.04, corner: 0.42, catchUp: 1.06, slowLead: 0.94, itemDelay: [1, 4], scoreMul: 1 },
-  hard: { name: 'Difícil', emoji: '🔴', skill: [1.04, 1.1], top: 1.16, corner: 0.3, seekPads: true, catchUp: 1.12, slowLead: 1, itemDelay: [0.3, 1.2], scoreMul: 1.5 },
+  easy: { name: 'Fácil', emoji: '🟢', skill: [0.88, 0.97], top: 1.04, corner: 0.42, catchUp: 1.06, slowLead: 0.94, itemDelay: [1, 4], scoreMul: 0.6 },
+  normal: { name: 'Normal', emoji: '🟡', skill: [1.04, 1.1], top: 1.16, corner: 0.3, seekPads: true, catchUp: 1.12, slowLead: 1, itemDelay: [0.3, 1.2], scoreMul: 1 },
+  hard: { name: 'Difícil', emoji: '🔴', skill: [1.1, 1.17], top: 1.24, corner: 0.22, seekPads: true, catchUp: 1.18, slowLead: 1.03, itemDelay: [0.15, 0.7], scoreMul: 2 },
 };
 export const DIFFICULTY_IDS = Object.keys(DIFFICULTIES);
 

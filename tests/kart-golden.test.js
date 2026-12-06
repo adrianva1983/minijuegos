@@ -1,6 +1,6 @@
 // Test de oro: los resultados de una carrera con semilla fija no cambian.
 // Protege los récords, los fantasmas y la calibración de los bots en los circuitos que ya existían
-// (el 3D y las pistas a varios niveles no deben tocar su física).
+// (Fácil conserva los valores del antiguo Normal con los que se sacaron estos números). (el 3D y las pistas a varios niveles no deben tocar su física).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRace, stepRace } from '../src/games/kart/logic.js';
@@ -9,7 +9,7 @@ import { botInput } from '../src/games/kart/bots.js';
 const r6 = (v) => Math.round(v * 1e6) / 1e6;
 
 function goldenRun(trackIndex) {
-  const race = createRace({ trackIndex, seed: 4242 });
+  const race = createRace({ trackIndex, seed: 4242, difficulty: 'easy' });
   let s = 0;
   while (!race.karts.every((k) => k.finished) && s < 400) {
     const inputs = {};
