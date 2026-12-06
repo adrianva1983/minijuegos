@@ -892,7 +892,7 @@ export function createRenderer3d(container) {
     }
     outer.add(model);
     scene.add(outer);
-    return { look, outer, model, roll: 0, vs: 0, vd: 0, s: { steer: 0, drift: 0, spin: 0, boost: false, roll: 0, t: 0 } };
+    return { look, outer, model, roll: 0, vs: 0, vd: 0, vl: 0, s: { steer: 0, drift: 0, spin: 0, boost: false, roll: 0, t: 0, look: 0 } };
   }
 
   function placeKart(e, k, t, dt) {
@@ -915,7 +915,11 @@ export function createRenderer3d(container) {
     const drifting = k.drift > 0 && k.driftDir ? k.driftDir : 0;
     e.vd += (drifting - e.vd) * Math.min(1, dt * 9);
     e.roll += ((k.speed ?? 0) * dt) / 3;
+    // El piloto mira hacia la curva que viene: la curvatura unos 8 puntos más allá (hacia atrás, si va marcha atrás).
+    const ahead = track.curv[(i + 8) % track.n];
+    e.vl += (clamp(ahead * 180, -1, 1) - e.vl) * Math.min(1, dt * 7);
     const s = e.s;
+    s.look = -e.vl;
     s.steer = -e.vs;
     s.drift = -e.vd;
     s.spin = k.spin > 0 ? Math.min(1, k.spin) : 0;
