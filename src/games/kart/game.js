@@ -779,7 +779,7 @@ function startKart(root, { exit }) {
     raceIdx = i;
     meId = 0;
     ghost = null;
-    recorder = null;
+    recorder = createRecorder(); // las carreras también graban: un buen tiempo vale como récord de contrarreloj
     const trackIndex = cfg.cups[cupIdx].tracks[i];
     race = createRace({ trackIndex, seed: (Date.now() ^ (trackIndex * 7919)) >>> 0, difficulty, look, kartType });
     setupRace(trackIndex, `Carrera ${i + 1}/3 · ${race.track.name}`);
@@ -900,7 +900,10 @@ function startKart(root, { exit }) {
         const good = race.trial ? best : e.place <= 3;
         sfx(good ? 'win' : 'lose');
         if (race.trial) toasts.show(best ? `🏁 ¡Récord! ${lapClock(me.finishTime)}` : `🏁 ${lapClock(me.finishTime)} (${gapText(me.finishTime - ghost.time)})`, best ? '#4be3c1' : '#ff8a99', 3);
-        else toasts.show(`¡Meta! ${ordinal(e.place)}`, '#4be3c1', 3);
+        else {
+          toasts.show(`¡Meta! ${ordinal(e.place)}`, '#4be3c1', 3);
+          if (saveRaceAsRecord()) toasts.show(`⏱ ¡Récord de contrarreloj! ${lapClock(me.finishTime)}`, '#9be7ff', 3);
+        }
         if (good) {
           for (let i = 0; i < 8; i++) {
             ui.burst(view.width * (i + 0.5) / 8, -10, { count: 14, color: CONFETTI[i % CONFETTI.length], speed: 160, life: 2.2, size: 5, gravity: 260, angle: Math.PI / 2, spread: 1.6, drag: 1 });
@@ -909,6 +912,17 @@ function startKart(root, { exit }) {
       }
     }
     if (race.events.some((e) => e.type === 'useItem' && e.id === meId)) paintItem();
+  }
+
+  /** Una carrera acabada vale como récord de contrarreloj (y como fantasma) si bate al que había. true si lo batió. */
+  function saveRaceAsRecord() {
+    const me = race.karts[meId];
+    if (!recorder || !Number.isFinite(me.finishTime) || me.finishTime <= 0) return false;
+    const name = race.track.name;
+    const prev = loadGhost(name)?.time ?? null;
+    if (prev !== null && me.finishTime >= prev) return false;
+    saveGhost(name, recorder.finish(me.finishTime, me.lapTimes));
+    return true;
   }
 
   function showTrialResults() {
@@ -1111,9 +1125,9 @@ function startKart(root, { exit }) {
     if (net) netBefore();
     stepRace(race, inputs, dt);
     if (net) netAfter(dt);
+    if (race.phase === 'race' && !me.finished) recorder?.add(race.time, me);
     if (race.trial) {
-      // Grabar tu carrera y mover el fantasma a donde iba en este mismo momento.
-      if (race.phase === 'race' && !me.finished) recorder.add(race.time, me);
+      // Mover el fantasma a donde iba en este mismo momento.
       const gs = race.phase === 'race' ? sampleGhost(ghost, race.time) : null;
       if (gs && !gs.done) {
         race.ghost ??= { id: me.id, look: me.look, color: me.color, drift: 0, driftDir: 0, boost: 0, spin: 0, speed: 240 };
@@ -1445,6 +1459,7 @@ function startKart(root, { exit }) {
     net.closeOverlay = null;
     net.humans = new Set(Object.values(net.players).map((p) => Number(p.slot)));
     meId = net.room.slot;
+    recorder = createRecorder();
     race = createRace({ trackIndex: m.track, seed: m.seed, playerId: meId, names: raceNames(net.players), difficulty: DIFFICULTIES[m.diff] ? m.diff : 'normal', items: 'classic' });
     // Aquí solo se simulan el kart propio y, en el anfitrión, los de la máquina.
     for (const k of race.karts) if (k.id !== meId && (net.humans.has(k.id) || !net.room.isHost)) race.remote.add(k.id);
