@@ -90,6 +90,13 @@ export function createRenderer3d(container) {
   container.insertBefore(canvas, container.querySelector('.game-canvas'));
   const basePR = Math.min(globalThis.devicePixelRatio || 1, 1.5);
   let quality = 1;
+  // Píxeles que se pintan como mucho (en una pantalla grande, pintar todo es lo que hace ir a tirones).
+  const MAX_PIXELS = 1.1e6;
+  let sw = 0, sh = 0;
+  function applyPixelRatio() {
+    const cap = Math.sqrt(MAX_PIXELS / Math.max(1, sw * sh));
+    renderer.setPixelRatio(Math.max(0.5, Math.min(basePR, cap)) * quality);
+  }
   renderer.setPixelRatio(basePR);
   const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
 
@@ -203,7 +210,7 @@ export function createRenderer3d(container) {
 
   // ---------- Estado de la cámara y de la vista ----------
   const cam = { x: 0, y: 0, z: 0, gz: 0, angle: 0, ready: false, kick: 0 };
-  let sw = 0, sh = 0, W = 0, H = 0, hy = 0, F = 0, baseF = 0, camHF = 0, camH = 0;
+  let W = 0, H = 0, hy = 0, F = 0, baseF = 0, camHF = 0, camH = 0;
   let shakeX = 0, shakeY = 0;
   let bgTex = null;
 
@@ -219,7 +226,12 @@ export function createRenderer3d(container) {
   /** Altura del suelo cerca del punto i de la pista, a `lat` del centro: carretera con peralte y colinas lejos. */
   function surface(i, lat, x, y) {
     const edge = track.halfWidth + KERB;
-    const base = groundAt(track, i, clamp(lat, -edge, edge));
+    const l = clamp(lat, -edge, edge);
+    // Entre un punto de la pista y el siguiente la carretera es una rampa recta: se interpola (si no, el kart sube a saltitos).
+    const p = track.pts[i], dr = track.dirs[i];
+    const u = ((x - p.x) * dr.x + (y - p.y) * dr.y) / track.spacing;
+    const a = Math.min(1, Math.abs(u));
+    const base = a < 1e-4 ? groundAt(track, i, l) : groundAt(track, i, l) + (groundAt(track, u > 0 ? i + 1 : i - 1, l) - groundAt(track, i, l)) * a;
     const d = Math.abs(lat) - edge;
     if (d <= 0) return base;
     return base + (HILLS[theme.kind] ?? 60) * hillNoise(x, y) * smooth((d - 50) / 420);
@@ -860,8 +872,8 @@ export function createRenderer3d(container) {
     buildScenery3d(seed);
     buildArch();
     buildSky();
-    for (const e of kartEntries.values()) e.outer.visible = false;
-    if (ghostEntry) ghostEntry.outer.visible = false;
+    for (const e of kartEntries.values()) hideEntry(e);
+    if (ghostEntry) hideEntry(ghostEntry);
     cam.ready = false;
   }
 
@@ -882,8 +894,7 @@ export function createRenderer3d(container) {
     }
     const spr = new THREE.Sprite(mat);
     spr.center.set(0.5, (ch - KART_BASE) / ch);
-    spr.scale.set((cw * KART_W) / KART_PX, (ch * KART_W) / KART_PX, 1);
-    outer.add(spr);
+    scene.add(spr); // suelto en la escena: se coloca en el mundo, no gira con el kart
     if (!ghost) {
       const shadow = new THREE.Mesh(kartShadowGeo, blobMat);
       shadow.position.y = 0.5;
@@ -893,8 +904,19 @@ export function createRenderer3d(container) {
     return { look, outer, spr, mat, tex, g };
   }
 
+  // El sprite del kart es vertical y la cámara mira en horizontal: la carretera (con peralte, cuestas o rampas)
+  // le corta las ruedas. Se acerca a la cámara por su misma línea de visión (se ve igual de grande y en el mismo
+  // sitio) hasta que la carretera queda detrás de las ruedas.
+  const SPRITE_PULL = 9;
+
+  function hideEntry(e) {
+    e.outer.visible = false;
+    e.spr.visible = false;
+  }
+
   function removeEntry(e) {
     scene.remove(e.outer);
+    scene.remove(e.spr);
     e.mat.dispose();
     e.tex.dispose();
   }
@@ -906,7 +928,14 @@ export function createRenderer3d(container) {
     const yaw = k.angle + (k.spin > 0 ? k.spin * 14 : 0);
     const rel = Math.cos(angleDiff(k.angle, track.ang[i]));
     e.outer.visible = true;
+    e.spr.visible = true;
     e.outer.position.set(k.x, h, k.y);
+    const cp = camera.position;
+    const dx = k.x - cp.x, dy = h - cp.y, dz = k.y - cp.z;
+    const dist = Math.hypot(dx, dy, dz) || 1;
+    const f = 1 - Math.min(SPRITE_PULL, dist * 0.4) / dist;
+    e.spr.position.set(cp.x + dx * f, cp.y + dy * f, cp.z + dz * f);
+    e.spr.scale.set(((KART_CANVAS[0] * KART_W) / KART_PX) * f, ((KART_CANVAS[1] * KART_W) / KART_PX) * f, 1);
     const onRoad = Math.abs(c.lat) <= track.halfWidth + KERB;
     // La mancha de sombra sigue el suelo: la cuesta, la rampa o, en el aire, hacia donde va el kart.
     let pitch = Math.atan(slope[i] * rel);
@@ -934,7 +963,7 @@ export function createRenderer3d(container) {
       }
       placeKart(e, k, t);
     }
-    for (const [id, e] of kartEntries) if (!race.karts[id]) e.outer.visible = false;
+    for (const [id, e] of kartEntries) if (!race.karts[id]) hideEntry(e);
     const gk = race.ghost;
     if (gk) {
       const look = gk.look ?? 0;
@@ -944,7 +973,7 @@ export function createRenderer3d(container) {
       }
       ghostEntry ??= makeEntry(look, true);
       placeKart(ghostEntry, gk, t);
-    } else if (ghostEntry) ghostEntry.outer.visible = false;
+    } else if (ghostEntry) hideEntry(ghostEntry);
   }
 
   // ---------- Objetos de la carrera ----------
@@ -1044,6 +1073,7 @@ export function createRenderer3d(container) {
     F = baseF = Math.min(W * 0.9, H * 1.1);
     camHF = ((H * 0.86 - hy) * CAM_DIST);
     camH = camHF / F;
+    applyPixelRatio();
     renderer.setSize(screenW, screenH, false);
     paintBackground();
   }
@@ -1104,10 +1134,11 @@ export function createRenderer3d(container) {
       if (d < 100) { acc += d; frames++; }
     }
     lastNow = now;
-    if (acc < 2000) return;
-    if (acc / frames > 36 && quality > 0.6) {
-      quality = Math.max(0.6, quality * 0.85);
-      renderer.setPixelRatio(basePR * quality);
+    if (acc < 1500) return;
+    // Por debajo de unos 45 fps de media se baja la resolución (hasta la mitad).
+    if (acc / frames > 22 && quality > 0.5) {
+      quality = Math.max(0.5, quality * 0.85);
+      applyPixelRatio();
       renderer.setSize(sw, sh, false);
     }
     acc = 0;
@@ -1161,9 +1192,9 @@ export function createRenderer3d(container) {
       const dt = lastT === null ? 0 : clamp(t - lastT, 0, 0.1);
       lastT = t;
       measure();
+      updateCamera();
       updateKarts(race, t);
       updateItems(race, t);
-      updateCamera();
       renderer.render(scene, camera);
       // El canvas 2D queda transparente encima: solo efectos.
       ctx.save();
