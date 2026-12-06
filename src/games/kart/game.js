@@ -745,6 +745,7 @@ function startKart(root, { exit }) {
   let replay = null, lastRun = null, trialSummary = null, replaySkip = false; // repetición de la contrarreloj
   let lapRecord = null;
   let trialIdx = 0, ghost = null, recorder = null; // contrarreloj
+  let recordNote = ''; // línea de los resultados sobre el récord de contrarreloj de la carrera que acabas de correr
   let paused = false, closePause = null;
   let threat = null, warnT = 0; // aviso de cohete
   let t = 0, finishTimer = 0, steerKey = 0, useQueued = false, flash = 0, flashColor = '92,184,255';
@@ -780,6 +781,7 @@ function startKart(root, { exit }) {
     meId = 0;
     ghost = null;
     recorder = createRecorder(); // las carreras también graban: un buen tiempo vale como récord de contrarreloj
+    recordNote = '';
     const trackIndex = cfg.cups[cupIdx].tracks[i];
     race = createRace({ trackIndex, seed: (Date.now() ^ (trackIndex * 7919)) >>> 0, difficulty, look, kartType });
     setupRace(trackIndex, `Carrera ${i + 1}/3 · ${race.track.name}`);
@@ -920,8 +922,12 @@ function startKart(root, { exit }) {
     if (!recorder || !Number.isFinite(me.finishTime) || me.finishTime <= 0) return false;
     const name = race.track.name;
     const prev = loadGhost(name)?.time ?? null;
-    if (prev !== null && me.finishTime >= prev) return false;
+    if (prev !== null && me.finishTime >= prev) {
+      recordNote = `⏱ Récord de contrarreloj: ${lapClock(prev)} (${gapText(me.finishTime - prev)} s)`;
+      return false;
+    }
     saveGhost(name, recorder.finish(me.finishTime, me.lapTimes));
+    recordNote = prev === null ? `⏱ ¡Primer récord de contrarreloj! ${lapClock(me.finishTime)}` : `⏱ ¡Récord de contrarreloj! ${lapClock(me.finishTime)} (${gapText(me.finishTime - prev)} s)`;
     return true;
   }
 
@@ -1071,7 +1077,7 @@ function startKart(root, { exit }) {
     if (raceIdx < cfg.cups[cupIdx].tracks.length - 1) {
       showOverlay(root, {
         title: `${ordinal(place)} en ${race.track.name}`,
-        text: `${lines.join('\n')}${pendingNote(order)}${lapsLine(me)}\n+${pts} puntos (${me.coins} 🪙) · Total: ${cup.score}`,
+        text: `${lines.join('\n')}${pendingNote(order)}${lapsLine(me)}${recordNote ? `\n${recordNote}` : ''}\n+${pts} puntos (${me.coins} 🪙) · Total: ${cup.score}`,
         buttons: [
           { label: 'Siguiente carrera', onClick: () => startRace(raceIdx + 1) },
           { label: 'Volver al menú', onClick: exit },
@@ -1088,7 +1094,7 @@ function startKart(root, { exit }) {
     sfx(cupPlace === 1 ? 'win' : 'lose');
     showOverlay(root, {
       title: cupPlace === 1 ? `🏆 ¡${cfg.cups[cupIdx].name} ganada!` : `${cfg.cups[cupIdx].name}: ${ordinal(cupPlace)} puesto`,
-      text: `${race.track.name}: ${ordinal(place)} · ${lapClock(me.finishTime)}${lapsLine(me)}\n\n` + ranking.slice(0, 3).map((r, i) => `${MEDAL[i]} ${r.id === 0 ? 'Tú' : r.name} · ${r.pts} pts`).join('\n') +
+      text: `${race.track.name}: ${ordinal(place)} · ${lapClock(me.finishTime)}${lapsLine(me)}${recordNote ? `\n${recordNote}` : ''}\n\n` + ranking.slice(0, 3).map((r, i) => `${MEDAL[i]} ${r.id === 0 ? 'Tú' : r.name} · ${r.pts} pts`).join('\n') +
         `\n⏱ Tiempo de la copa: ${lapClock(cup.time)}` +
         `\nPuntos de la copa: ${final}` + (level.scoreMul === 1 ? '' : ` (${cup.score} ×${String(level.scoreMul).replace('.', ',')}, ${level.name})`) +
         (record ? '\n¡Nuevo récord!' : `\nRécord: ${getBest(cfg.id)}`),
