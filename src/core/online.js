@@ -2,6 +2,7 @@
 // El SDK se descarga del CDN solo cuando hace falta, para que la app arranque y funcione sin conexión.
 import { firebaseConfig } from '../firebase-config.js';
 import { GAME_IDS, shouldSubmit, scoresToUpload } from './ranking-logic.js';
+import { recordId, toMs, validRecord } from './records-logic.js';
 
 const SDK = 'https://www.gstatic.com/firebasejs/13.4.0';
 const HAD_SESSION = 'mj:had-session';
@@ -118,6 +119,12 @@ export async function saveName(name) {
     const snap = await F.getDoc(ref);
     if (snap.exists()) await F.setDoc(ref, { name, score: snap.data().score, updatedAt: F.serverTimestamp() });
   }));
+  // Y en los récords de circuito que sean tuyos.
+  const mine = await F.getDocs(F.query(F.collection(db, 'trackRecords'), F.where('uid', '==', uid)));
+  await Promise.all(mine.docs.map((d) => {
+    const r = d.data();
+    return F.setDoc(d.ref, { game: r.game, track: r.track, kind: r.kind, name, ms: r.ms, uid, updatedAt: F.serverTimestamp() });
+  }));
 }
 
 async function bestOnServer(gameId) {
@@ -150,6 +157,31 @@ export async function syncLocalBests(localBests) {
   for (const id of GAME_IDS) remote[id] = await bestOnServer(id);
   for (const { gameId, score } of scoresToUpload(localBests, remote)) await submitScore(gameId, score);
   if (current?.uid === uid) local.set(SYNCED + uid, '1');
+}
+
+/** Récords de circuito de todos los jugadores en un juego: [{ track, kind, name, ms, uid }]. No hace falta tener sesión. */
+export async function trackRecords(gameId) {
+  const { db, F } = await load();
+  const snap = await F.getDocs(F.query(F.collection(db, 'trackRecords'), F.where('game', '==', gameId)));
+  return snap.docs.map((d) => ({ track: d.data().track, kind: d.data().kind, name: d.data().name, ms: d.data().ms, uid: d.data().uid }));
+}
+
+/**
+ * Sube tu tiempo (en segundos) como récord del circuito si es mejor que el de todos.
+ * kind: 'lap' | 'race'. Devuelve true si lo subió; false si no hay sesión con nombre, no es válido o no lo mejora.
+ */
+export async function submitTrackRecord(gameId, track, kind, seconds) {
+  if (!current?.name) return false;
+  const uid = current.uid, name = current.name;
+  const ms = toMs(seconds);
+  if (!validRecord(gameId, kind, track, ms)) return false;
+  const { db, F } = await load();
+  const ref = F.doc(db, 'trackRecords', recordId(gameId, kind, track));
+  const snap = await F.getDoc(ref);
+  if (snap.exists() && snap.data().ms <= ms) return false;
+  if (current?.uid !== uid) return false;
+  await F.setDoc(ref, { game: gameId, track, kind, name, ms, uid, updatedAt: F.serverTimestamp() });
+  return true;
 }
 
 /** Los n mejores de un juego: [{ uid, name, score }]. */

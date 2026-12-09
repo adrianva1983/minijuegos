@@ -3,7 +3,8 @@ import { packKart, unpackKart, pushSnapshot, sampleBuffer, applySnapshot, raceNa
 import { createRoom, joinRoom } from './room.js';
 import { showOnlineMenu, showLobby, showCupMenu, showTrackMenu, showGarage } from './lobby.js';
 import { createRecorder, sampleGhost, lapGap, gapText, validGhost, replayFrame, recordLines } from './ghost.js';
-import { currentUser } from '../../core/online.js';
+import { currentUser, trackRecords, submitTrackRecord } from '../../core/online.js';
+import { recordMap, recordText, shouldSubmitRecord, toMs } from '../../core/records-logic.js';
 import { botInput } from './bots.js';
 import { createRenderer } from './render.js';
 import { TRACKS, CUPS } from './tracks.js';
@@ -745,6 +746,8 @@ function startKart(root, { exit }) {
   let replay = null, lastRun = null, trialSummary = null, replaySkip = false; // repetición de la contrarreloj
   let lapRecord = null;
   let trialIdx = 0, ghost = null, recorder = null; // contrarreloj
+  // Récords de todos los jugadores (en Firebase): se bajan como mucho cada minuto y se suben cuando los bates.
+  let world = new Map(), worldAt = 0, worldSynced = false;
   let recordNote = ''; // línea de los resultados sobre el récord de contrarreloj de la carrera que acabas de correr
   let paused = false, closePause = null;
   let threat = null, warnT = 0; // aviso de cohete
@@ -889,6 +892,7 @@ function startKart(root, { exit }) {
           // La primera vuelta que das en un circuito no es «récord»: no había nada que batir.
           if (had) toasts.show(`🏁 ¡Récord de vuelta! ${lapClock(e.time)}`, '#4be3c1', 2.2);
         }
+        submitWorld('lap', race.track.name, e.time);
         const gap = race.trial ? lapGap(ghost, e.lap, race.time) : null;
         const vs = gap === null ? '' : ` (${gapText(gap)})`;
         if (e.lap < race.laps) {
@@ -901,6 +905,7 @@ function startKart(root, { exit }) {
         const best = race.trial && (!ghost || me.finishTime < ghost.time);
         const good = race.trial ? best : e.place <= 3;
         sfx(good ? 'win' : 'lose');
+        if (race.trial && best) submitWorld('race', race.track.name, me.finishTime);
         if (race.trial) toasts.show(best ? `🏁 ¡Récord! ${lapClock(me.finishTime)}` : `🏁 ${lapClock(me.finishTime)} (${gapText(me.finishTime - ghost.time)})`, best ? '#4be3c1' : '#ff8a99', 3);
         else {
           toasts.show(`¡Meta! ${ordinal(e.place)}`, '#4be3c1', 3);
@@ -916,6 +921,46 @@ function startKart(root, { exit }) {
     if (race.events.some((e) => e.type === 'useItem' && e.id === meId)) paintItem();
   }
 
+  const trackNo = (name) => cfg.tracks.findIndex((tr) => tr.name === name);
+  /** Los récords de todos: sin red se queda con los que hubiera. */
+  async function refreshWorld(force = false) {
+    if (!force && Date.now() - worldAt < 60000) return world;
+    worldAt = Date.now();
+    try { world = recordMap(await trackRecords(cfg.id)); } catch { worldAt = Date.now() - 45000; } // reintenta en 15 s
+    return world;
+  }
+  /** Sube tu tiempo (segundos) como récord de todos si lo bate; con notify, avisa. true si lo subió. */
+  async function submitWorld(kind, trackName, seconds, notify = true) {
+    const i = trackNo(trackName), user = currentUser();
+    if (i < 0 || !user?.name) return false;
+    await refreshWorld();
+    if (!shouldSubmitRecord(cfg.id, kind, i, toMs(seconds), world.get(`${kind}:${i}`))) return false;
+    try {
+      if (!(await submitTrackRecord(cfg.id, i, kind, seconds))) return false;
+    } catch { return false; }
+    world.set(`${kind}:${i}`, { track: i, kind, name: user.name, ms: toMs(seconds), uid: user.uid });
+    if (notify) toasts.show(`🌍 ¡Récord de todos! ${kind === 'lap' ? 'vuelta' : 'carrera'} ${lapClock(seconds)}`, '#ffd166', 3.4);
+    return true;
+  }
+  /** La primera vez que entras con tu cuenta, sube tus récords de este dispositivo que mejoren los de todos. */
+  async function syncWorld() {
+    if (worldSynced || !currentUser()?.name) return;
+    worldSynced = true;
+    const laps = loadLapRecords();
+    for (const tr of cfg.tracks) {
+      if (laps[tr.name]) await submitWorld('lap', tr.name, laps[tr.name], false);
+      const g = loadGhost(tr.name);
+      if (g) await submitWorld('race', tr.name, g.time, false);
+    }
+  }
+  /** «🌍 Récord de todos: carrera 0:45,1 · Ana · vuelta 0:14,2 · Luis» (vacío si aún no hay). */
+  function worldNote(trackName) {
+    const i = trackNo(trackName);
+    const race = recordText(world.get(`race:${i}`), lapClock), lap = recordText(world.get(`lap:${i}`), lapClock);
+    const parts = [race && `carrera ${race}`, lap && `vuelta ${lap}`].filter(Boolean);
+    return parts.length ? `🌍 Récord de todos: ${parts.join(' · ')}` : '';
+  }
+
   /** Una carrera acabada vale como récord de contrarreloj (y como fantasma) si bate al que había. true si lo batió. */
   function saveRaceAsRecord() {
     const me = race.karts[meId];
@@ -927,6 +972,7 @@ function startKart(root, { exit }) {
       return false;
     }
     saveGhost(name, recorder.finish(me.finishTime, me.lapTimes));
+    submitWorld('race', name, me.finishTime);
     recordNote = prev === null ? `⏱ ¡Primer récord de contrarreloj! ${lapClock(me.finishTime)}` : `⏱ ¡Récord de contrarreloj! ${lapClock(me.finishTime)} (${gapText(me.finishTime - prev)} s)`;
     return true;
   }
@@ -945,7 +991,7 @@ function startKart(root, { exit }) {
     const vs = prev === null
       ? 'Primer tiempo: ya tienes fantasma en este circuito.'
       : best ? `👻 ¡Fantasma batido! ${gapText(me.finishTime - prev)} s` : `👻 ${gapText(me.finishTime - prev)} s respecto a tu récord (${lapClock(prev)})`;
-    trialSummary = { title: `${best ? '🏆 ' : ''}${lapClock(me.finishTime)}`, text: `Contrarreloj · ${name}\n${vs}${lapsLine(me)}` };
+    trialSummary = { title: `${best ? '🏆 ' : ''}${lapClock(me.finishTime)}`, text: `Contrarreloj · ${name}\n${vs}${lapsLine(me)}${worldNote(name) ? `\n${worldNote(name)}` : ''}` };
     showTrialOverlay();
   }
   function showTrialOverlay() {
@@ -1077,7 +1123,7 @@ function startKart(root, { exit }) {
     if (raceIdx < cfg.cups[cupIdx].tracks.length - 1) {
       showOverlay(root, {
         title: `${ordinal(place)} en ${race.track.name}`,
-        text: `${lines.join('\n')}${pendingNote(order)}${lapsLine(me)}${recordNote ? `\n${recordNote}` : ''}\n+${pts} puntos (${me.coins} 🪙) · Total: ${cup.score}`,
+        text: `${lines.join('\n')}${pendingNote(order)}${lapsLine(me)}${recordNote ? `\n${recordNote}` : ''}${worldNote(race.track.name) ? `\n${worldNote(race.track.name)}` : ''}\n+${pts} puntos (${me.coins} 🪙) · Total: ${cup.score}`,
         buttons: [
           { label: 'Siguiente carrera', onClick: () => startRace(raceIdx + 1) },
           { label: 'Volver al menú', onClick: exit },
@@ -1094,7 +1140,7 @@ function startKart(root, { exit }) {
     sfx(cupPlace === 1 ? 'win' : 'lose');
     showOverlay(root, {
       title: cupPlace === 1 ? `🏆 ¡${cfg.cups[cupIdx].name} ganada!` : `${cfg.cups[cupIdx].name}: ${ordinal(cupPlace)} puesto`,
-      text: `${race.track.name}: ${ordinal(place)} · ${lapClock(me.finishTime)}${lapsLine(me)}${recordNote ? `\n${recordNote}` : ''}\n\n` + ranking.slice(0, 3).map((r, i) => `${MEDAL[i]} ${r.id === 0 ? 'Tú' : r.name} · ${r.pts} pts`).join('\n') +
+      text: `${race.track.name}: ${ordinal(place)} · ${lapClock(me.finishTime)}${lapsLine(me)}${recordNote ? `\n${recordNote}` : ''}${worldNote(race.track.name) ? `\n${worldNote(race.track.name)}` : ''}\n\n` + ranking.slice(0, 3).map((r, i) => `${MEDAL[i]} ${r.id === 0 ? 'Tú' : r.name} · ${r.pts} pts`).join('\n') +
         `\n⏱ Tiempo de la copa: ${lapClock(cup.time)}` +
         `\nPuntos de la copa: ${final}` + (level.scoreMul === 1 ? '' : ` (${cup.score} ×${String(level.scoreMul).replace('.', ',')}, ${level.name})`) +
         (record ? '\n¡Nuevo récord!' : `\nRécord: ${getBest(cfg.id)}`),
@@ -1290,6 +1336,7 @@ function startKart(root, { exit }) {
 
   // ---------- Carrera online ----------
   function showIntro() {
+    refreshWorld().then(syncWorld).catch(() => {}); // récords de todos al día, y sube los tuyos la primera vez
     showOverlay(root, {
       title: `${cfg.emoji} ${cfg.title}`,
       text: `${cfg.cups.length} copas de 3 circuitos contra 5 rivales, en Fácil, Normal o Difícil.\nEl 1.º suma 15 puntos, el 2.º 12, el 3.º 10…\nDerrapa en las curvas para coger turbo.`,
@@ -1305,12 +1352,16 @@ function startKart(root, { exit }) {
   }
 
   /** Tus mejores tiempos en cada circuito: vuelta (en cualquier carrera) y carrera de contrarreloj. */
-  function showRecords() {
+  async function showRecords() {
     const names = cfg.tracks.map((tr) => tr.name);
     const races = Object.fromEntries(names.map((n) => [n, loadGhost(n)?.time]).filter(([, v]) => v));
+    const mine = [...recordLines(names, loadLapRecords(), races, lapClock), `🪙 Monedas juntadas: ${loadBank()}`].join('\n');
+    // Los de todos se descargan antes de mostrar la pantalla (hasta 2 s de espera; sin red salen solo los tuyos).
+    await Promise.race([refreshWorld(), new Promise((r) => setTimeout(r, 2000))]);
+    const all = names.map((n) => worldNote(n).replace('🌍 Récord de todos: ', `${n}: `)).filter((l) => !l.endsWith(': '));
     showOverlay(root, {
-      title: '🏅 Tus récords',
-      text: [...recordLines(names, loadLapRecords(), races, lapClock), `🪙 Monedas juntadas: ${loadBank()}`].join('\n'),
+      title: '🏅 Récords',
+      text: `Tus récords\n${mine}` + (all.length ? `\n\n🌍 Récords de todos los jugadores\n${all.join('\n')}` : ''),
       buttons: [{ label: 'Volver', onClick: showIntro }],
     });
   }
@@ -1332,6 +1383,7 @@ function startKart(root, { exit }) {
     showTrackMenu(root, {
       tracks: cfg.tracks,
       records: cfg.tracks.map((tr) => { const g = loadGhost(tr.name); return g ? lapClock(g.time) : null; }),
+      worlds: cfg.tracks.map((tr, i) => recordText(world.get(`race:${i}`), lapClock)),
       selected: trialIdx,
       onStart: startTrial,
       onBack: showIntro,

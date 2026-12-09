@@ -228,7 +228,7 @@ export function showCupMenu(root, { cups, tracks, difficulties, cup, difficulty,
 }
 
 /** Contrarreloj: elegir circuito. records[i] = mejor tiempo (texto) o null. onStart(circuito). */
-export function showTrackMenu(root, { tracks, records, selected = 0, onStart, onBack }) {
+export function showTrackMenu(root, { tracks, records, worlds = [], selected = 0, onStart, onBack }) {
   const c = card(root, '⏱ Contrarreloj');
   c.box.appendChild(para('Corre solo contra tu fantasma: tu mejor carrera en cada circuito.', 'choice-hint'));
   let sel = selected;
@@ -237,9 +237,11 @@ export function showTrackMenu(root, { tracks, records, selected = 0, onStart, on
   const btns = tracks.map((tr, i) => {
     const b = document.createElement('button');
     b.className = 'choice cup-choice';
-    b.innerHTML = '<strong></strong><small></small>';
+    b.innerHTML = '<strong></strong><small></small><small class="world"></small>';
     b.querySelector('strong').textContent = tr.name;
     b.querySelector('small').textContent = records[i] ? `👻 ${records[i]}` : 'Sin tiempo';
+    const w = b.querySelector('.world');
+    if (worlds[i]) w.textContent = `🌍 ${worlds[i]}`; else w.remove();
     b.addEventListener('click', (e) => { e.stopPropagation(); sel = i; paint(); });
     // Doble toque o doble clic: empezar ya
     b.addEventListener('dblclick', (e) => { e.stopPropagation(); c.close(); onStart(i); });

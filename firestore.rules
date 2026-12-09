@@ -43,5 +43,32 @@ service cloud.firestore {
       allow create: if validEntry();
       allow update: if validEntry() && request.resource.data.score >= resource.data.score;
     }
+
+    // Récords de circuito de todos los jugadores: un documento por juego, tipo (vuelta o carrera) y circuito.
+    // Cualquiera los ve; para escribir hay que haber entrado con tu cuenta. Solo se baja el tiempo (o lo cambia
+    // su dueño para actualizar su nombre). Los límites coinciden con RECORD_MS de src/core/records-logic.js.
+    match /trackRecords/{id} {
+      function validRecord() {
+        let d = request.resource.data;
+        return request.auth != null
+          && d.keys().hasOnly(['game', 'track', 'kind', 'name', 'ms', 'uid', 'updatedAt'])
+          && d.keys().hasAll(['game', 'track', 'kind', 'name', 'ms', 'uid', 'updatedAt'])
+          && d.game in ['kart', 'kart3d']
+          && d.kind in ['lap', 'race']
+          && d.track is int && d.track >= 0 && d.track <= 11
+          && id == d.game + '-' + d.kind + '-' + string(d.track)
+          && d.uid == request.auth.uid
+          && validName(d.name)
+          && d.ms is int && d.ms <= 1800000
+          && (d.kind == 'lap' ? (d.ms >= 8000 && d.ms <= 600000) : d.ms >= 30000)
+          && d.updatedAt == request.time;
+      }
+
+      allow read: if true;
+      allow create: if validRecord();
+      allow update: if validRecord()
+        && (request.resource.data.ms < resource.data.ms
+          || (resource.data.uid == request.auth.uid && request.resource.data.ms <= resource.data.ms));
+    }
   }
 }
