@@ -5,6 +5,7 @@ import { showOnlineMenu, showLobby, showCupMenu, showTrackMenu, showGarage } fro
 import { createRecorder, sampleGhost, lapGap, gapText, validGhost, replayFrame, recordLines } from './ghost.js';
 import { currentUser, trackRecords, submitTrackRecord } from '../../core/online.js';
 import { recordMap, recordText, shouldSubmitRecord, toMs } from '../../core/records-logic.js';
+import { TRAILS, normalizeOwned, migrateOwned, buy, trailColor } from './shop.js';
 import { botInput } from './bots.js';
 import { createRenderer } from './render.js';
 import { TRACKS, CUPS } from './tracks.js';
@@ -44,14 +45,30 @@ const loadPrefs = () => {
       difficulty: DIFFICULTIES[p.difficulty] ? p.difficulty : 'normal',
       look: KART_COLORS[p.look] ? p.look : 0,
       kartType: KART_TYPES[p.kartType] ? p.kartType : 'classic',
+      trail: TRAILS[p.trail] ? p.trail : 'none',
     };
-  } catch { return { cup: 0, difficulty: 'normal', look: 0, kartType: 'classic' }; }
+  } catch { return { cup: 0, difficulty: 'normal', look: 0, kartType: 'classic', trail: 'none' }; }
 };
 const savePrefs = (p) => { try { localStorage.setItem(PREFS_KEY(), JSON.stringify({ ...loadPrefs(), ...p })); } catch { /* sin almacenamiento */ } };
-// Monedas juntadas en todas las carreras (para desbloquear karts en el garaje).
+// Monedas: las que juntas en las carreras son un saldo que se gasta en el garaje (karts y estelas).
 const BANK_KEY = () => `${cfg.prefix}-bank`;
 const loadBank = () => { try { return Math.max(0, Number(localStorage.getItem(BANK_KEY())) || 0); } catch { return 0; } };
-const addToBank = (n) => { try { localStorage.setItem(BANK_KEY(), String(loadBank() + n)); } catch { /* sin almacenamiento */ } };
+const setBank = (n) => { try { localStorage.setItem(BANK_KEY(), String(Math.max(0, Math.floor(n)))); } catch { /* sin almacenamiento */ } };
+const addToBank = (n) => setBank(loadBank() + n);
+// Lo comprado en el garaje. La primera vez, quien ya había juntado monedas conserva sus karts sin pagar.
+const OWNED_KEY = () => `${cfg.prefix}-owned`;
+const loadOwned = () => {
+  try {
+    const raw = localStorage.getItem(OWNED_KEY());
+    if (raw === null) {
+      const o = normalizeOwned(migrateOwned(loadBank(), KART_TYPES), KART_TYPES);
+      localStorage.setItem(OWNED_KEY(), JSON.stringify(o));
+      return o;
+    }
+    return normalizeOwned(JSON.parse(raw), KART_TYPES);
+  } catch { return normalizeOwned(null, KART_TYPES); }
+};
+const saveOwned = (o) => { try { localStorage.setItem(OWNED_KEY(), JSON.stringify(o)); } catch { /* sin almacenamiento */ } };
 const r1 = (v) => Math.round(v * 10) / 10;
 // Mejor vuelta de cada circuito en este dispositivo: { nombre: segundos }
 const LAPS_KEY = () => `${cfg.prefix}-laps`;
@@ -738,9 +755,11 @@ function startKart(root, { exit }) {
   let cupIdx = debug ? cfg.cups.findIndex((c) => c.tracks.includes(startTrack)) : prefs.cup;
   let raceIdx = debug ? cfg.cups[cupIdx].tracks.indexOf(startTrack) : 0;
   let difficulty = prefs.difficulty;
-  let look = prefs.look, kartType = prefs.kartType;
-  // Un tipo de kart que aún no se puede pagar (p. ej. preferencias de otra versión) vuelve al clásico.
-  if (loadBank() < KART_TYPES[kartType].price) kartType = 'classic';
+  let look = prefs.look, kartType = prefs.kartType, trail = prefs.trail;
+  // Un kart o una estela que no tienes (p. ej. preferencias de otra versión) vuelven a lo básico.
+  const owned0 = loadOwned();
+  if (!owned0.types.includes(kartType)) kartType = 'classic';
+  if (!owned0.trails.includes(trail)) trail = 'none';
   let race = null, renderer = null;
   let state = 'intro'; // intro | racing | results | replay
   let replay = null, lastRun = null, trialSummary = null, replaySkip = false; // repetición de la contrarreloj
@@ -1197,6 +1216,12 @@ function startKart(root, { exit }) {
         const col = me.drift >= 1.4 ? '#ff9f43' : me.drift >= 0.7 ? '#5cb8ff' : 'rgba(235,235,245,0.8)';
         for (const side of [-1, 1]) burstAt(bx + sx * side, by + sy * side, { count: 1, color: col, speed: 30, life: 0.3, size: 0.9, gravity: -30 });
       }
+      // Estela comprada en el garaje (solo la ves tú)
+      const tcol = me.spin === 0 && !me.finished ? trailColor(trail, race.time) : null;
+      if (tcol) {
+        const tr = TRAILS[trail];
+        burstAt(bx, by, { count: 2, color: tcol, speed: 24, life: tr.life, size: tr.size, gravity: tr.gravity });
+      }
       // Fuera de la pista: polvo (o chispas en la ciudad), temblor y ruido de rodar por el suelo
       if (me.offroad && me.spin === 0) {
         const kind = race.track.theme.kind;
@@ -1355,7 +1380,7 @@ function startKart(root, { exit }) {
   async function showRecords() {
     const names = cfg.tracks.map((tr) => tr.name);
     const races = Object.fromEntries(names.map((n) => [n, loadGhost(n)?.time]).filter(([, v]) => v));
-    const mine = [...recordLines(names, loadLapRecords(), races, lapClock), `🪙 Monedas juntadas: ${loadBank()}`].join('\n');
+    const mine = [...recordLines(names, loadLapRecords(), races, lapClock), `🪙 Monedas: ${loadBank()} (se gastan en el Garaje)`].join('\n');
     // Los de todos se descargan antes de mostrar la pantalla (hasta 2 s de espera; sin red salen solo los tuyos).
     await Promise.race([refreshWorld(), new Promise((r) => setTimeout(r, 2000))]);
     const all = names.map((n) => worldNote(n).replace('🌍 Récord de todos: ', `${n}: `)).filter((l) => !l.endsWith(': '));
@@ -1368,11 +1393,22 @@ function startKart(root, { exit }) {
 
   function openGarage() {
     showGarage(root, {
-      colors: KART_COLORS, colorNames: COLOR_NAMES, types: KART_TYPES, look, kartType, bank: loadBank(),
-      onDone: (l, tp) => {
+      colors: KART_COLORS, colorNames: COLOR_NAMES, types: KART_TYPES, trails: TRAILS, look, kartType, trail,
+      bank: loadBank(), owned: loadOwned(),
+      // Compra un kart o una estela: gasta las monedas y guarda lo comprado. Devuelve el saldo y lo que tienes, o null.
+      onBuy: (kind, id) => {
+        const r = buy(kind, id, loadBank(), loadOwned(), KART_TYPES);
+        if (!r.ok) return null;
+        setBank(r.bank);
+        saveOwned(r.owned);
+        sfx('coin');
+        return { bank: r.bank, owned: r.owned };
+      },
+      onDone: (l, tp, tr) => {
         look = l;
         kartType = tp;
-        savePrefs({ look, kartType });
+        trail = tr;
+        savePrefs({ look, kartType, trail });
         showIntro();
       },
     });

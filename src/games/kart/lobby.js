@@ -263,13 +263,15 @@ export function showTrackMenu(root, { tracks, records, worlds = [], selected = 0
 const dots = (v) => '●'.repeat(Math.max(1, Math.round(v * 4))).padEnd(4, '○');
 
 /**
- * Garaje: color y tipo de kart. Los tipos con precio se desbloquean al juntar monedas (bank).
- * onDone(look, tipo) al cerrar con «Listo».
+ * Garaje: color, tipo de kart y estela. Los karts y las estelas con precio se compran con las monedas (bank):
+ * un toque en uno bloqueado lo compra (si llegan las monedas) y lo deja elegido.
+ * onBuy(tipo 'type' | 'trail', id) → { bank, owned } o null si no se pudo. onDone(look, tipo, estela) al cerrar con «Listo».
  */
-export function showGarage(root, { colors, colorNames, types, look, kartType, bank, onDone }) {
+export function showGarage(root, { colors, colorNames, types, trails, look, kartType, trail, bank, owned, onBuy, onDone }) {
   const c = card(root, '🔧 Garaje');
-  let lookSel = look, typeSel = kartType;
-  c.box.appendChild(para(`Tienes ${bank} 🪙 juntadas en las carreras.`, 'choice-hint'));
+  let lookSel = look, typeSel = kartType, trailSel = trail;
+  const coins = para('', 'choice-hint');
+  c.box.appendChild(coins);
   const colorLabel = para('Color');
   colorLabel.className = 'choice-label';
   const colorRow = document.createElement('div');
@@ -298,29 +300,64 @@ export function showGarage(root, { colors, colorNames, types, look, kartType, ba
     const [lo, hi] = range(key);
     return dots(hi === lo ? 0.75 : 0.25 + 0.75 * ((v - lo) / (hi - lo)));
   };
+  // Un toque en algo que no tienes lo compra; si no llegan las monedas, no hace nada.
+  const pick = (kind, id, set) => {
+    const have = (kind === 'type' ? owned.types : owned.trails).includes(id);
+    if (!have) {
+      const r = onBuy(kind, id);
+      if (!r) return;
+      bank = r.bank;
+      owned = r.owned;
+    }
+    set(id);
+    paint();
+  };
+  const priceTag = (item, have) => (have ? '' : ` · ${item.price <= bank ? '🛒' : '🔒'} ${item.price} 🪙`);
   const typeBtns = ids.map((id) => {
     const tp = types[id];
-    const locked = bank < tp.price;
     const b = document.createElement('button');
     b.className = 'choice cup-choice';
     b.innerHTML = '<strong></strong><small></small>';
-    b.querySelector('strong').textContent = `${tp.emoji} ${tp.name}${locked ? ` · 🔒 ${tp.price} 🪙` : ''}`;
     b.querySelector('small').textContent = `Punta ${bar('top', tp.top)} · Aceleración ${bar('accel', tp.accel)} · Giro ${bar('turn', tp.turn)}`;
-    b.disabled = locked;
-    b.addEventListener('click', (e) => { e.stopPropagation(); typeSel = id; paint(); });
+    b.addEventListener('click', (e) => { e.stopPropagation(); pick('type', id, (v) => { typeSel = v; }); });
     typeCol.appendChild(b);
     return b;
   });
-  const paint = () => {
+  const trailLabel = para('Estela (solo la ves tú)');
+  trailLabel.className = 'choice-label';
+  const trailGrid = document.createElement('div');
+  trailGrid.className = 'choice-grid';
+  const trailIds = Object.keys(trails);
+  const trailBtns = trailIds.map((id) => {
+    const b = document.createElement('button');
+    b.className = 'choice cup-choice';
+    b.innerHTML = '<strong></strong>';
+    b.addEventListener('click', (e) => { e.stopPropagation(); pick('trail', id, (v) => { trailSel = v; }); });
+    trailGrid.appendChild(b);
+    return b;
+  });
+  function paint() {
+    coins.textContent = `Tienes ${bank} 🪙. Toca un artículo con precio para comprarlo.`;
     swatches.forEach((b, i) => b.setAttribute('aria-pressed', String(i === lookSel)));
-    typeBtns.forEach((b, i) => b.setAttribute('aria-pressed', String(ids[i] === typeSel)));
-  };
+    typeBtns.forEach((b, i) => {
+      const tp = types[ids[i]], have = owned.types.includes(ids[i]);
+      b.querySelector('strong').textContent = `${tp.emoji} ${tp.name}${priceTag(tp, have)}`;
+      b.disabled = !have && tp.price > bank;
+      b.setAttribute('aria-pressed', String(ids[i] === typeSel));
+    });
+    trailBtns.forEach((b, i) => {
+      const tr = trails[trailIds[i]], have = owned.trails.includes(trailIds[i]);
+      b.querySelector('strong').textContent = `${tr.emoji} ${tr.name}${priceTag(tr, have)}`;
+      b.disabled = !have && tr.price > bank;
+      b.setAttribute('aria-pressed', String(trailIds[i] === trailSel));
+    });
+  }
   paint();
   const row = document.createElement('div');
   row.className = 'overlay-buttons';
-  const done = button('Listo', true, () => { c.close(); onDone(lookSel, typeSel); });
+  const done = button('Listo', true, () => { c.close(); onDone(lookSel, typeSel, trailSel); });
   row.append(done);
-  c.box.append(colorLabel, colorRow, typeLabel, typeCol, row);
+  c.box.append(colorLabel, colorRow, typeLabel, typeCol, trailLabel, trailGrid, row);
   done.focus();
   return c.close;
 }
