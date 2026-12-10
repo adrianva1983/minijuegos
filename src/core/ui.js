@@ -34,7 +34,7 @@ export function showOverlay(root, { title, text = '', buttons = [] }) {
   // Keep taps on the overlay from reaching the game below.
   el.addEventListener('pointerdown', (e) => e.stopPropagation());
   root.appendChild(el);
-  card.querySelector('.btn-primary')?.focus();
+  card.querySelector('.btn-primary')?.focus({ preventScroll: true });
   return close;
 }
 

@@ -14,6 +14,8 @@ const DROP_LOOK = {
   life: { color: '#ff5c7a', label: '♥', name: '¡Vida extra!' },
 };
 const TOP_UI = 64; // espacio para los botones y el marcador
+const SIDE_UI = 220; // ancho libre a cada lado a partir del cual los botones y el marcador no tapan el tablero
+const EDGE = 4;
 const TRAIL = 8;
 
 function roundRect(ctx, x, y, w, h, r) {
@@ -204,9 +206,13 @@ export default {
     let t = 0;
     const trails = new WeakMap();
 
+    // Si a los lados del tablero sobra sitio para los botones y el marcador (móvil en horizontal),
+    // el tablero usa toda la altura; si no, deja la franja de arriba para ellos.
     const toWorld = () => {
-      const f = fitWorld(view.width, view.height - TOP_UI, state.w, state.h);
-      return { ...f, oy: f.oy + TOP_UI };
+      const full = fitWorld(view.width, view.height - 2 * EDGE, state.w, state.h);
+      const top = full.ox >= SIDE_UI ? EDGE : TOP_UI;
+      const f = top === EDGE ? full : fitWorld(view.width, view.height - TOP_UI, state.w, state.h);
+      return { ...f, oy: f.oy + top };
     };
 
     input.onPress(() => {

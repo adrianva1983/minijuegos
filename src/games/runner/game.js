@@ -61,7 +61,7 @@ function showStageGrid(root, progress, { onPick, onBack }) {
   el.appendChild(card);
   el.addEventListener('pointerdown', (e) => e.stopPropagation());
   root.appendChild(el);
-  (grid.querySelector('button:not([disabled])') ?? back).focus();
+  (grid.querySelector('button:not([disabled])') ?? back).focus({ preventScroll: true });
   return close;
 }
 

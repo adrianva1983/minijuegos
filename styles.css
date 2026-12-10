@@ -196,9 +196,13 @@ body {
   position: absolute;
   inset: 0;
   z-index: 30;
-  display: grid;
-  place-items: center;
-  padding: 20px;
+  /* Si la ventana no cabe (móvil en horizontal) se desplaza; con margin:auto nunca se corta por arriba. */
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
   background: rgba(10, 8, 28, 0.55);
   animation: fade 0.15s ease;
 }
@@ -210,6 +214,7 @@ body {
   text-align: center;
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.4);
 }
+.overlay > * { margin: auto; flex: none; }
 .overlay-card h2 { margin: 0 0 8px; font-size: 1.6rem; }
 .overlay-card p { margin: 4px 0; color: var(--muted); }
 .overlay-buttons { display: flex; flex-direction: column; gap: 10px; margin-top: 18px; }
@@ -997,4 +1002,36 @@ body {
   .memory-timebar .fill.low { animation: none; opacity: 1; }
   .memory-duel.rival-turn .memory-rival { transform: none; }
   .memory-card.swapping { transition-duration: 0.01ms; }
+}
+
+/* ---------- Móvil en horizontal: poca altura, mucho ancho ---------- */
+@media (orientation: landscape) and (max-height: 560px) {
+  .overlay-card { width: min(720px, 100%); padding: 14px 18px; }
+  .overlay-card h2 { margin: 0 0 4px; font-size: 1.25rem; }
+  .overlay-card p { margin: 2px 0; font-size: 0.9rem; }
+  .overlay-card p.stars { font-size: 1.6rem; margin: 0; }
+  .overlay-card p.choice-label { margin: 8px 0 4px; }
+  .overlay-card p.choice-hint { margin-top: 2px; }
+  .overlay-buttons { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; margin-top: 10px; }
+  .overlay-card .btn { min-height: 40px; padding: 8px 12px; }
+  .choice-col { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 4px; }
+  .choice-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 6px; }
+  .overlay-card .choice { padding: 6px 8px; }
+  .cup-choice small { font-size: 0.72rem; }
+  .swatch { width: 34px; height: 34px; }
+}
+
+/* Menú principal en horizontal: cabecera baja y tarjetas compactas para ver todos los juegos de un vistazo. */
+@media (orientation: landscape) and (max-height: 560px) {
+  .menu { padding: max(10px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); }
+  .menu-header { margin-bottom: 10px; align-items: center; }
+  .menu-header h1 { font-size: 1.6rem; }
+  .menu-header p { display: none; }
+  .game-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+  .game-card { padding: 10px 12px; min-height: 0; gap: 4px; }
+  .game-card .emoji { font-size: 1.8rem; }
+  .game-card h2 { margin: 0; font-size: 0.98rem; }
+  .game-card p { display: none; }
+  .game-card .best { font-size: 0.78rem; padding-right: 0; min-height: 0; }
+  .rank-btn { top: 8px; right: 8px; bottom: auto; min-height: 32px; padding: 4px 8px; font-size: 0.75rem; }
 }

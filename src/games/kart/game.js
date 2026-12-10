@@ -1383,7 +1383,7 @@ function startKart(root, { exit }) {
     const mine = [...recordLines(names, loadLapRecords(), races, lapClock), `🪙 Monedas: ${loadBank()} (se gastan en el Garaje)`].join('\n');
     // Los de todos se descargan antes de mostrar la pantalla (hasta 2 s de espera; sin red salen solo los tuyos).
     await Promise.race([refreshWorld(), new Promise((r) => setTimeout(r, 2000))]);
-    const all = names.map((n) => worldNote(n).replace('🌍 Récord de todos: ', `${n}: `)).filter((l) => !l.endsWith(': '));
+    const all = names.map((n) => worldNote(n).replace('🌍 Récord de todos: ', `${n}: `)).filter(Boolean);
     showOverlay(root, {
       title: '🏅 Récords',
       text: `Tus récords\n${mine}` + (all.length ? `\n\n🌍 Récords de todos los jugadores\n${all.join('\n')}` : ''),

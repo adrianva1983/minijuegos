@@ -152,7 +152,7 @@ export function showLobby(root, { room, track, tracks = TRACKS, game = 'kart', t
   if (room.isHost && diffIds.length) row.append(diffBtn);
   row.append(copy, button('Salir de la sala', !room.isHost, onLeave));
   c.box.append(share, list, info, row);
-  (room.isHost ? start : row.querySelector('.btn-primary'))?.focus();
+  (room.isHost ? start : row.querySelector('.btn-primary'))?.focus({ preventScroll: true });
 
   return {
     close: c.close,
@@ -223,7 +223,7 @@ export function showCupMenu(root, { cups, tracks, difficulties, cup, difficulty,
   const go = button('¡A correr!', true, () => { c.close(); onStart(cupSel, diffSel); });
   row.append(go, button('Volver', false, () => { c.close(); onBack(); }));
   c.box.append(cupRow, diffLabel, diffRow, hint, row);
-  go.focus();
+  go.focus({ preventScroll: true });
   return c.close;
 }
 
@@ -255,7 +255,7 @@ export function showTrackMenu(root, { tracks, records, worlds = [], selected = 0
   const go = button('¡A correr!', true, () => { c.close(); onStart(sel); });
   row.append(go, button('Volver', false, () => { c.close(); onBack(); }));
   c.box.append(grid, row);
-  go.focus();
+  go.focus({ preventScroll: true });
   return c.close;
 }
 
@@ -358,6 +358,6 @@ export function showGarage(root, { colors, colorNames, types, trails, look, kart
   const done = button('Listo', true, () => { c.close(); onDone(lookSel, typeSel, trailSel); });
   row.append(done);
   c.box.append(colorLabel, colorRow, typeLabel, typeCol, trailLabel, trailGrid, row);
-  done.focus();
+  done.focus({ preventScroll: true });
   return c.close;
 }
