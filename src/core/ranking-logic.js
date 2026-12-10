@@ -1,9 +1,9 @@
 // Reglas del ranking sin red ni Firebase, para poder probarlas.
 
-export const GAME_IDS = ['snake', 'bricks', 'runner', 'memory', 'kart', 'kart3d', 'catch', 'slide'];
+export const GAME_IDS = ['snake', 'bricks', 'runner', 'memory', 'kart', 'kart3d', 'catch', 'slide', 'tower', 'thread'];
 
 /** Tope de puntuación por juego. Debe coincidir con maxScore() de firestore.rules. */
-export const MAX_SCORE = { snake: 100000, bricks: 1000000, runner: 1000000, memory: 1000000, kart: 100000, kart3d: 100000, catch: 1000000, slide: 1000000 };
+export const MAX_SCORE = { snake: 100000, bricks: 1000000, runner: 1000000, memory: 1000000, kart: 100000, kart3d: 100000, catch: 1000000, slide: 1000000, tower: 100000, thread: 1000000 };
 
 const NAME_MAX = 20;
 const chars = (s) => [...s].length;
