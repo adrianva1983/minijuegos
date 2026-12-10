@@ -6,7 +6,7 @@
 import * as THREE from '../../vendor/three/three.module.js';
 import { makeRng, angleDiff, clamp } from '../../core/math.js';
 import { nearest, MUD_R } from './logic.js';
-import { roadStrip, groundAt, rampLift, layeredTerrain, roadBelow, DECK, RAMP_LEN, RAMP_H } from './track-geo.js';
+import { roadStrip, groundAt, rampLift, layeredTerrain, roadBelow, curveBoards, DECK, RAMP_LEN, RAMP_H } from './track-geo.js';
 import { DECOR, DECOR_F, ITEMS, ITEM_F, BLOCK_OF, buildScenery, drawItemBubble, drawAura, drawKart, ready } from './render.js';
 
 // Los karts son los mismos dibujos que en el 2D (drawKart), pintados en un lienzo pequeño por kart
@@ -706,6 +706,45 @@ export function createRenderer3d(container) {
     blobs(shadows);
   }
 
+  /** Carteles con flechas por fuera de las curvas cerradas: avisan de hacia dónde gira la carretera. Una sola malla. */
+  function buildBoards() {
+    const list = curveBoards(track);
+    if (!list.length) return;
+    const [c, g] = canvas2d(64, 64);
+    g.fillStyle = '#5a5a6e';
+    g.fillRect(14, 36, 5, 28);
+    g.fillRect(45, 36, 5, 28);
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, 0, 64, 40);
+    g.fillStyle = '#14122b';
+    g.fillRect(3, 3, 58, 34);
+    g.fillStyle = '#ffcf3f';
+    for (let k = 0; k < 3; k++) {
+      const x = 8 + k * 17;
+      g.beginPath();
+      g.moveTo(x, 8); g.lineTo(x + 7, 8); g.lineTo(x + 16, 20); g.lineTo(x + 7, 32); g.lineTo(x, 32); g.lineTo(x + 9, 20);
+      g.closePath();
+      g.fill();
+    }
+    const tex = own(canvasTex(c, { flipY: false }));
+    tex.anisotropy = maxAniso;
+    const BW = 46, BH = 42;
+    const pos = new Float32Array(list.length * 12), uv = new Float32Array(list.length * 8), idx = new Uint32Array(list.length * 6);
+    list.forEach(({ i, lat, side }, q) => {
+      const p = track.pts[i], d = track.dirs[i];
+      const x = p.x - d.y * lat, y = p.y + d.x * lat;
+      const h = terrainAt(x, y) - 1;
+      // El cartel mira a los que llegan: va a lo ancho de la pista (lateral positivo, a la derecha).
+      const lx = -d.y * (BW / 2), ly = d.x * (BW / 2);
+      const u0 = side > 0 ? 0 : 1, u1 = 1 - u0;
+      pos.set([x - lx, h + BH, y - ly, x + lx, h + BH, y + ly, x - lx, h, y - ly, x + lx, h, y + ly], q * 12);
+      uv.set([u0, 0, u1, 0, u0, 1, u1, 1], q * 8);
+      const o = q * 4;
+      idx.set([o, o + 2, o + 1, o + 1, o + 2, o + 3], q * 6);
+    });
+    mesh(pos, uv, idx, own(new THREE.MeshBasicMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide })));
+  }
+
   function buildArch() {
     const off = track.halfWidth + 16, d = track.dirs[0], p = track.pts[0];
     const group = new THREE.Group();
@@ -870,6 +909,7 @@ export function createRenderer3d(container) {
     buildRoad();
     buildDecals();
     buildScenery3d(seed);
+    buildBoards();
     buildArch();
     buildSky();
     for (const e of kartEntries.values()) hideEntry(e);

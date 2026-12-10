@@ -1,4 +1,4 @@
-import { createRace, stepRace, standings, raceScore, nearest, CUP_POINTS, MAX_SPEED, LAPS, KART_NAMES, DIFFICULTIES, lapClock, raceTime, KART_COLORS, COLOR_NAMES, KART_TYPES } from './logic.js';
+import { createRace, stepRace, standings, raceScore, nearest, CUP_POINTS, MAX_SPEED, LAPS, KART_NAMES, DIFFICULTIES, lapClock, raceTime, KART_COLORS, COLOR_NAMES, KART_TYPES, isWrongWay } from './logic.js';
 import { packKart, unpackKart, pushSnapshot, sampleBuffer, applySnapshot, raceNames, normalizeCode, SEND_EVERY, INTERP_DELAY } from './net.js';
 import { createRoom, joinRoom } from './room.js';
 import { showOnlineMenu, showLobby, showCupMenu, showTrackMenu, showGarage } from './lobby.js';
@@ -386,16 +386,18 @@ function drawSpeedo(ctx, cx, cy, r, kmh, boost, offroad, t) {
   ctx.restore();
 }
 
-/** Aviso de cohete que viene a por ti: cápsula que late, con galones animados hacia su lado. */
-function drawRocketWarning(ctx, w, h, t, side) {
+/**
+ * Aviso que late en una cápsula (cohete que viene a por ti, sentido contrario), con galones animados hacia
+ * el lado del peligro si side ≠ 0. Va arriba, bajo el marcador, para no tapar el kart.
+ */
+function drawWarning(ctx, w, h, t, side, text = '🚀 ¡COHETE!') {
   const pulse = 0.5 + 0.5 * Math.sin(t * 14);
   const size = Math.round(clamp(w / 25, 14, 21));
-  const y = h * 0.62;
-  const label = '¡COHETE!';
+  const y = Math.max(h * 0.3, 96);
 
   ctx.save();
   ctx.font = `900 ${size}px system-ui, sans-serif`;
-  const textW = ctx.measureText(`🚀 ${label}`).width;
+  const textW = ctx.measureText(text).width;
   const arrowSpace = side !== 0 ? size * 2.1 : 0;
   const padX = size * 1.1;
   const pillW = textW + padX * 2 + arrowSpace;
@@ -421,7 +423,7 @@ function drawRocketWarning(ctx, w, h, t, side) {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = pulse > 0.5 ? '#ffffff' : '#ffcf3f';
-  ctx.fillText(`🚀 ${label}`, w / 2 + shiftText, y + 1);
+  ctx.fillText(text, w / 2 + shiftText, y + 1);
 
   // Doble galón hacia el lado del cohete
   if (side !== 0) {
@@ -770,6 +772,7 @@ function startKart(root, { exit }) {
   let recordNote = ''; // línea de los resultados sobre el récord de contrarreloj de la carrera que acabas de correr
   let paused = false, closePause = null;
   let threat = null, warnT = 0; // aviso de cohete
+  let wrongT = 0; // tiempo seguido yendo en sentido contrario
   let t = 0, finishTimer = 0, steerKey = 0, useQueued = false, flash = 0, flashColor = '92,184,255';
   let goTimer = 0, shownKmh = 0, wasOff = false;
   let meId = 0; // kart que maneja este dispositivo
@@ -1248,6 +1251,8 @@ function startKart(root, { exit }) {
         if (warnT <= 0) { sfx('count', 0.35); warnT = 0.45; }
       }
     }
+    // ¿Vas al revés? Se avisa tras un segundo seguido (un trompo o un giro rápido no cuentan).
+    wrongT = race.phase === 'race' && isWrongWay(me, race.track) ? wrongT + dt : 0;
     engine.set(clamp(me.speed / (MAX_SPEED * 1.45), 0, 1), me.boost > 0);
     if (race.phase === 'race') music.play(race.track.theme.kind);
     wasOff = race.phase === 'race' && me.offroad;
@@ -1264,16 +1269,14 @@ function startKart(root, { exit }) {
         }
       }
     }
-    const place = standings(race).indexOf(me) + 1;
     // En pantallas estrechas, texto corto para no tapar los botones de arriba a la izquierda.
     const lap = `${view.width < 480 ? '🏁 ' : 'Vuelta '}${clamp(me.lapsDone + 1, 1, race.laps)}/${race.laps}`;
     if (race.trial) {
       hud.set(`${lap}${ghost ? ` · 👻 ${lapClock(ghost.time)}` : ''}`);
       return;
     }
-    // El puesto ya sale en grande abajo a la izquierda: en móvil no se repite aquí.
-    const pos = view.width < 480 ? '' : ` · ${ordinal(place)}/6`;
-    hud.set(race.phase === 'countdown' ? race.track.name : `${lap}${pos} · 🪙 ${me.coins}`);
+    // El puesto ya sale en grande abajo a la izquierda: aquí no se repite.
+    hud.set(race.phase === 'countdown' ? race.track.name : `${lap} · 🪙 ${me.coins}`);
   };
 
   const render = () => {
@@ -1330,7 +1333,8 @@ function startKart(root, { exit }) {
       ctx.restore();
     }
     if (race.phase === 'race') drawLapTimes(ctx, me, race.time, 16, 70, lapRecord);
-    if (threat) drawRocketWarning(ctx, w, h, t, threat.side);
+    if (threat) drawWarning(ctx, w, h, t, threat.side);
+    else if (wrongT > 1) drawWarning(ctx, w, h, t, 0, '↩ ¡Sentido contrario!');
     ui.draw(ctx);
     const mm = Math.min(150, Math.min(w, h) * 0.3);
     drawMinimap(ctx, race, w - mm - 14, 64, mm);

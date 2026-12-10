@@ -556,6 +556,12 @@ function hazardsAndPads(race, dt) {
 }
 
 /** Avanza la carrera dt segundos. inputs: { [idKart]: { steer: -1..1, throttle: -1..1, useItem } }. */
+/** ¿Va el kart en sentido contrario? (mirando hacia atrás en la pista y avanzando; no si gira sin control, vuela o ya acabó). */
+export function isWrongWay(k, track) {
+  if (k.finished || k.air || k.spin > 0 || k.speed < 60) return false;
+  return Math.abs(angleDiff(k.angle, track.ang[k.idx])) > 2.2;
+}
+
 export function stepRace(race, inputs, dt) {
   race.events = [];
   if (race.phase === 'countdown') {

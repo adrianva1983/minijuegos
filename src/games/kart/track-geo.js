@@ -117,3 +117,36 @@ export function roadBelow(track, i, margin = 20) {
   }
   return false;
 }
+
+export const BOARD_OFF = 40; // distancia del cartel de curva al borde de la carretera
+const BOARD_CURV = 0.005; // curvatura a partir de la que se pone cartel
+const BOARD_GAP = 5; // puntos de pista entre dos carteles
+
+/**
+ * Carteles de curva (flechas) por fuera de las curvas cerradas: [{ i, lat, side }]. side es hacia dónde
+ * gira la carretera (+1 hacia el lado de lateral positivo). Nunca encima de otro tramo de carretera, ni en
+ * un tablero con muro o colgados en el aire (pistas a varios niveles).
+ */
+export function curveBoards(track) {
+  const { n, pts, dirs, curv, halfWidth } = track;
+  const off = halfWidth + BOARD_OFF;
+  const clear = (off + 4) ** 2;
+  const out = [];
+  let last = -Infinity;
+  for (let i = 0; i < n; i++) {
+    if (Math.abs(curv[i]) < BOARD_CURV || i - last < BOARD_GAP) continue;
+    const side = Math.sign(curv[i]);
+    const lat = -side * off, p = pts[i], d = dirs[i];
+    const x = p.x - d.y * lat, y = p.y + d.x * lat;
+    let free = true;
+    for (let k = 0; k < n && free; k++) {
+      const gap = Math.min(Math.abs(k - i), n - Math.abs(k - i));
+      if (gap > 12 && (pts[k].x - x) ** 2 + (pts[k].y - y) ** 2 < clear) free = false;
+    }
+    if (!free) continue;
+    if (track.layers && (track.wall[i] || Math.abs(layeredTerrain(track, x, y).h - groundAt(track, i, -side * (halfWidth + 8))) > 6)) continue;
+    out.push({ i, lat, side });
+    last = i;
+  }
+  return out;
+}
