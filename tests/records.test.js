@@ -65,3 +65,16 @@ test('firestore rules and the client agree on the record limits', () => {
   assert.ok(rules.includes(`${RECORD_MS.race[1]}`), 'máximo');
   assert.ok(rules.includes("['kart', 'kart3d']"));
 });
+
+test('race HUD record rows: yours and the track record, lap and race, skipping empty ones', async () => {
+  const { recordRows } = await import('../src/core/records-logic.js');
+  assert.deepEqual(recordRows({ lap: null, race: null }, {}, null), []);
+  const world = { lap: { ms: 19800, name: 'Ana', uid: 'u1' }, race: null };
+  assert.deepEqual(recordRows({ lap: 20.6, race: 65.2 }, world, 'u2'), [
+    { label: 'Vuelta', mine: 20.6, world: 19.8, holder: 'Ana', yours: false },
+    { label: 'Carrera', mine: 65.2, world: null, holder: null, yours: false },
+  ]);
+  assert.equal(recordRows({ lap: 19.8, race: null }, world, 'u1')[0].yours, true, 'the track record is yours');
+  assert.equal(recordRows({ lap: null, race: null }, world, null)[0].yours, false, 'no session: never yours');
+  assert.equal(recordRows({ lap: null, race: null }, world, null).length, 1, 'a world record alone still shows');
+});

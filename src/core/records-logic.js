@@ -39,3 +39,15 @@ export function recordMap(list) {
 
 /** «0:45,1 · Ana», o null si aún no hay récord. clock: formato del tiempo en segundos. */
 export const recordText = (rec, clock) => (rec ? `${clock(rec.ms / 1000)} · ${rec.name}` : null);
+
+/**
+ * Filas del panel de récords de la carrera: tu récord y el de la pista, de vuelta y de carrera (en segundos).
+ * mine = { lap, race } (segundos o null); world = { lap, race } (récords de todos o null); uid = tu usuario.
+ * Se quitan las filas sin ningún tiempo.
+ */
+export function recordRows(mine, world, uid) {
+  return [['lap', 'Vuelta'], ['race', 'Carrera']].map(([kind, label]) => {
+    const rec = world?.[kind] ?? null;
+    return { label, mine: mine?.[kind] ?? null, world: rec ? rec.ms / 1000 : null, holder: rec?.name ?? null, yours: !!uid && rec?.uid === uid };
+  }).filter((r) => r.mine !== null || r.world !== null);
+}

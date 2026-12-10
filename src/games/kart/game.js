@@ -4,7 +4,7 @@ import { createRoom, joinRoom } from './room.js';
 import { showOnlineMenu, showLobby, showCupMenu, showTrackMenu, showGarage } from './lobby.js';
 import { createRecorder, sampleGhost, lapGap, gapText, validGhost, replayFrame, recordLines } from './ghost.js';
 import { currentUser, trackRecords, submitTrackRecord } from '../../core/online.js';
-import { recordMap, recordText, shouldSubmitRecord, toMs } from '../../core/records-logic.js';
+import { recordMap, recordText, recordRows, shouldSubmitRecord, toMs } from '../../core/records-logic.js';
 import { TRAILS, normalizeOwned, migrateOwned, buy, trailColor } from './shop.js';
 import { botInput } from './bots.js';
 import { createRenderer } from './render.js';
@@ -125,20 +125,29 @@ function hudGradient(ctx, key, make) {
 
 const MONO = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
 
-/** Cronómetro de vueltas, arriba a la izquierda: vuelta en curso y las ya hechas (★ la mejor). */
-function drawLapTimes(ctx, k, now, x, y, record) {
+/**
+ * Cronómetro de vueltas, arriba a la izquierda: vuelta en curso, las ya hechas (★ la mejor) y debajo la tabla
+ * de récords (recordRows): el tuyo y el de la pista, de vuelta y de carrera (★ dorado si el de la pista es tuyo).
+ */
+function drawLapTimes(ctx, k, now, x, y, recs = []) {
   const done = k.lapTimes;
   const best = done.length ? Math.min(...done) : 0;
   const padX = 14;
   const padY = 12;
   const hasCurrent = !k.finished;
-  if (!hasCurrent && !done.length && !record) return;
+  const nRec = recs.length;
+  if (!hasCurrent && !done.length && !nRec) return;
 
   ctx.save();
   ctx.font = `900 22px ${MONO}`;
-  const w = Math.max(164, ctx.measureText('00:00.00').width + padX * 2 + 46);
-  const rows = (hasCurrent ? 1 : 0) + done.length + (record ? 1 : 0);
-  const h = padY * 2 + (hasCurrent ? 34 : 0) + done.length * 24 + (record ? 24 : 0) + (rows > 1 ? 6 : 0);
+  const w = Math.max(nRec ? 196 : 164, ctx.measureText('00:00.00').width + padX * 2 + 46);
+  const rows = (hasCurrent ? 1 : 0) + done.length + nRec;
+  // Quién tiene los récords de la pista: «🌍 Ana», o «🌍 Vuelta: Ana · Carrera: Luis» si son distintos.
+  const holders = recs.filter((r) => r.holder);
+  const who = !holders.length ? ''
+    : holders.every((r) => r.holder === holders[0].holder) ? `🌍 ${holders[0].yours ? 'Tuyos' : holders[0].holder}`
+      : `🌍 ${holders.map((r) => `${r.label}: ${r.yours ? 'tú' : r.holder}`).join(' · ')}`;
+  const h = padY * 2 + (hasCurrent ? 34 : 0) + done.length * 24 + (nRec ? 18 + nRec * 21 + (who ? 16 : 0) : 0) + (rows > 1 ? 6 : 0);
 
   // Panel translúcido con borde y acento lateral
   ctx.fillStyle = 'rgba(22, 20, 48, 0.9)';
@@ -165,7 +174,7 @@ function drawLapTimes(ctx, k, now, x, y, record) {
     ctx.fillStyle = '#f4f1ff';
     ctx.fillText(lapClock(now - k.lapStart), x + w - padX, yy + 16);
     yy += 32;
-    if (done.length || record) {
+    if (done.length || nRec) {
       ctx.strokeStyle = 'rgba(244, 241, 255, 0.12)';
       ctx.lineWidth = 1;
       ctx.beginPath();
@@ -196,7 +205,7 @@ function drawLapTimes(ctx, k, now, x, y, record) {
     yy += 24;
   });
 
-  if (record) {
+  if (nRec) {
     if (done.length) {
       ctx.strokeStyle = 'rgba(244, 241, 255, 0.1)';
       ctx.lineWidth = 1;
@@ -206,15 +215,38 @@ function drawLapTimes(ctx, k, now, x, y, record) {
       ctx.stroke();
       yy += 4;
     }
-    const rowY = yy + 10;
+    // Columnas: récord tuyo (azul) y de la pista 🌍 (blanco; dorado con ★ si es tuyo).
+    const colWorld = x + w - padX, colMine = colWorld - 66;
+    ctx.font = '800 10px system-ui, sans-serif';
     ctx.textAlign = 'left';
-    ctx.font = '800 11px system-ui, sans-serif';
     ctx.fillStyle = '#4be3c1';
-    ctx.fillText('RÉCORD', x + padX, rowY);
+    ctx.fillText('RÉCORDS', x + padX, yy + 8);
     ctx.textAlign = 'right';
-    ctx.font = `800 13px ${MONO}`;
-    ctx.fillStyle = '#9be7ff';
-    ctx.fillText(lapClock(record), x + w - padX, rowY);
+    ctx.fillStyle = 'rgba(155, 231, 255, 0.85)';
+    ctx.fillText('TÚ', colMine, yy + 8);
+    ctx.fillStyle = 'rgba(244, 241, 255, 0.85)';
+    ctx.fillText('🌍 PISTA', colWorld, yy + 8);
+    yy += 18;
+    for (const r of recs) {
+      const rowY = yy + 9;
+      ctx.textAlign = 'left';
+      ctx.font = '800 12px system-ui, sans-serif';
+      ctx.fillStyle = 'rgba(216, 211, 245, 0.85)';
+      ctx.fillText(r.label, x + padX, rowY);
+      ctx.textAlign = 'right';
+      ctx.font = `800 13px ${MONO}`;
+      ctx.fillStyle = r.mine === null ? 'rgba(216, 211, 245, 0.4)' : '#9be7ff';
+      ctx.fillText(r.mine === null ? '—' : lapClock(r.mine), colMine, rowY);
+      ctx.fillStyle = r.world === null ? 'rgba(216, 211, 245, 0.4)' : r.yours ? '#ffcf3f' : '#f4f1ff';
+      ctx.fillText(r.world === null ? '—' : `${r.yours ? '★' : ''}${lapClock(r.world)}`, colWorld, rowY);
+      yy += 21;
+    }
+    if (who) {
+      ctx.textAlign = 'right';
+      ctx.font = '700 11px system-ui, sans-serif';
+      ctx.fillStyle = holders.every((r) => r.yours) ? '#ffcf3f' : 'rgba(244, 241, 255, 0.7)';
+      ctx.fillText(who, colWorld, yy + 7, w - padX * 2);
+    }
   }
   ctx.restore();
 }
@@ -765,7 +797,7 @@ function startKart(root, { exit }) {
   let race = null, renderer = null;
   let state = 'intro'; // intro | racing | results | replay
   let replay = null, lastRun = null, trialSummary = null, replaySkip = false; // repetición de la contrarreloj
-  let lapRecord = null;
+  let lapRecord = null, raceRecord = null; // tus récords de este circuito (vuelta y carrera)
   let trialIdx = 0, ghost = null, recorder = null; // contrarreloj
   // Récords de todos los jugadores (en Firebase): se bajan como mucho cada minuto y se suben cuando los bates.
   let world = new Map(), worldAt = 0, worldSynced = false;
@@ -835,6 +867,8 @@ function startKart(root, { exit }) {
     finishTimer = 0;
     goTimer = 0;
     lapRecord = loadLapRecords()[race.track.name] ?? null;
+    raceRecord = loadGhost(race.track.name)?.time ?? null;
+    refreshWorld(); // los récords de la pista (se bajan de la red como mucho cada minuto)
     shownKmh = 0;
     wasOff = false;
     state = 'racing';
@@ -927,7 +961,10 @@ function startKart(root, { exit }) {
         const best = race.trial && (!ghost || me.finishTime < ghost.time);
         const good = race.trial ? best : e.place <= 3;
         sfx(good ? 'win' : 'lose');
-        if (race.trial && best) submitWorld('race', race.track.name, me.finishTime);
+        if (race.trial && best) {
+          raceRecord = me.finishTime;
+          submitWorld('race', race.track.name, me.finishTime);
+        }
         if (race.trial) toasts.show(best ? `🏁 ¡Récord! ${lapClock(me.finishTime)}` : `🏁 ${lapClock(me.finishTime)} (${gapText(me.finishTime - ghost.time)})`, best ? '#4be3c1' : '#ff8a99', 3);
         else {
           toasts.show(`¡Meta! ${ordinal(e.place)}`, '#4be3c1', 3);
@@ -994,6 +1031,7 @@ function startKart(root, { exit }) {
       return false;
     }
     saveGhost(name, recorder.finish(me.finishTime, me.lapTimes));
+    raceRecord = me.finishTime;
     submitWorld('race', name, me.finishTime);
     recordNote = prev === null ? `⏱ ¡Primer récord de contrarreloj! ${lapClock(me.finishTime)}` : `⏱ ¡Récord de contrarreloj! ${lapClock(me.finishTime)} (${gapText(me.finishTime - prev)} s)`;
     return true;
@@ -1332,7 +1370,11 @@ function startKart(root, { exit }) {
       ctx.fillText(txt, 18, h - 22);
       ctx.restore();
     }
-    if (race.phase === 'race') drawLapTimes(ctx, me, race.time, 16, 70, lapRecord);
+    if (race.phase === 'race' || race.phase === 'countdown') {
+      const i = trackNo(race.track.name);
+      const recs = recordRows({ lap: lapRecord, race: raceRecord }, { lap: world.get(`lap:${i}`), race: world.get(`race:${i}`) }, currentUser()?.uid);
+      drawLapTimes(ctx, me, race.phase === 'race' ? race.time : 0, 16, 70, recs);
+    }
     if (threat) drawWarning(ctx, w, h, t, threat.side);
     else if (wrongT > 1) drawWarning(ctx, w, h, t, 0, '↩ ¡Sentido contrario!');
     ui.draw(ctx);
